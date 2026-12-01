@@ -2,6 +2,6 @@
 // er darf öffentlich sein, weil alle Daten nur über Funktionen mit Geheimlink erreichbar sind.
 // Leer lassen = Testmodus im Browser (Links: #m=mark-test bzw. #t=thomas-test).
 window.WERKSTATT_CONFIG = {
-  SUPABASE_URL: "",
-  SUPABASE_KEY: ""
+  SUPABASE_URL: "https://vmdkjitibydgpxnjjdmp.supabase.co",
+  SUPABASE_KEY: "sb_publishable_5HzHnf5OFibI4yZ0xUmT5A_vv5tXAtS"
 };
