@@ -1,0 +1,21 @@
+name: Supabase wach halten
+# Ein kostenloses Supabase-Projekt pausiert nach 7 Tagen ohne Zugriff.
+# Dieser Weckruf läuft zweimal pro Woche und ruft nur eine harmlose Funktion auf.
+on:
+  schedule:
+    - cron: "17 6 * * 1,4"
+  workflow_dispatch:
+
+jobs:
+  wecken:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ping
+        run: |
+          URL=$(grep -oP 'SUPABASE_URL:\s*"\K[^"]+' config.js || true)
+          KEY=$(grep -oP 'SUPABASE_KEY:\s*"\K[^"]+' config.js || true)
+          if [ -z "$URL" ]; then echo "Noch nicht eingerichtet"; exit 0; fi
+          AUTH=()
+          case "$KEY" in eyJ*) AUTH=(-H "Authorization: Bearer $KEY");; esac
+          curl -fsS -X POST "$URL/rest/v1/rpc/werkstatt_ping" -H "apikey: $KEY" "${AUTH[@]}" -H "Content-Type: application/json" -d '{}'
