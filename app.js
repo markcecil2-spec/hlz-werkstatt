@@ -1,0 +1,453 @@
+// HLZ Werkstatt – Mark lädt Billbee-PDFs hoch, Thomas druckt und meldet "In Arbeit" / "Verschickt".
+(function () {
+  "use strict";
+  const CFG = window.WERKSTATT_CONFIG || {};
+  const $ = (s, r = document) => r.querySelector(s);
+  const main = $("#main");
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const IC = {
+    up: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>',
+    print: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
+    tag: '<path d="M3 12V3h9l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+    doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+    hammer: '<path d="m14 6 4 4M3 21l9-9M12 4l6 6-3 3-6-6z"/>',
+    truck: '<path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
+    inbox: '<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6z"/>',
+    chev: '<path d="m9 5 7 7-7 7"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  };
+  const ic = (n, c = "ic") => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
+  const ST = { entwurf: "Entwurf", neu: "Neu", arbeit: "In Arbeit", versandt: "Verschickt" };
+  const pill = (s) => `<span class="pill p-${s}"><i></i>${ST[s] || s}</span>`;
+  const heute = () => new Date().toISOString().slice(0, 10);
+  const plusTage = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const fmtD = (iso) => (iso ? new Date(String(iso).slice(0, 10) + "T12:00:00").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) : "–");
+  function wann(ts) {
+    if (!ts) return "";
+    const d = new Date(ts), jetzt = new Date();
+    const zeit = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    const tage = Math.round((new Date(jetzt.toDateString()) - new Date(d.toDateString())) / 864e5);
+    if (tage === 0) return "heute " + zeit;
+    if (tage === 1) return "gestern " + zeit;
+    return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " " + zeit;
+  }
+  const ort = (a) => { const z = String(a.adresse || "").split("\n").filter(Boolean); const plz = z.find((x) => /\b\d{4,5}\b/.test(x)); return plz || z[z.length - 1] || ""; };
+  const menge = (x) => (x.menge && x.menge !== "1" ? x.menge + " × " : "");
+  const titel = (a) => {
+    const art = a.artikel || [];
+    if (!art.length) return a.referenz;
+    const erst = art[0];
+    const kurz = (erst.nr || erst.text.split(/[,|–-]/)[0]).trim();
+    return menge(erst) + kurz + (art.length > 1 ? ` + ${art.length - 1} weitere` : "");
+  };
+  function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 3800); }
+
+  // ---------- Zugang aus dem Link (#m=… für Mark, #t=… für Thomas) ----------
+  const hash = new URLSearchParams(location.hash.slice(1));
+  let token = hash.get("m") || hash.get("t");
+  try {
+    if (token) localStorage.setItem("werkstattToken", token);
+    else token = localStorage.getItem("werkstattToken");
+  } catch (_) {}
+
+  // ---------- Verbindung ----------
+  const testmodus = !CFG.SUPABASE_URL;
+  async function rpc(fn, args) {
+    if (testmodus) return Test.rpc(fn, args);
+    const h = { apikey: CFG.SUPABASE_KEY, "Content-Type": "application/json" };
+    if (/^eyJ/.test(CFG.SUPABASE_KEY)) h.Authorization = "Bearer " + CFG.SUPABASE_KEY;
+    const r = await fetch(`${CFG.SUPABASE_URL}/rest/v1/rpc/${fn}`, { method: "POST", headers: h, body: JSON.stringify({ p_token: token, ...args }) });
+    const t = await r.text();
+    let j = null;
+    try { j = t ? JSON.parse(t) : null; } catch (_) {}
+    if (!r.ok) {
+      const msg = (j && (j.message || j.hint)) || t || "HTTP " + r.status;
+      throw new Error(msg);
+    }
+    return j;
+  }
+  function fehlerText(e) {
+    const m = String((e && e.message) || e);
+    if (/kein_zugang/.test(m)) return "Dieser Link ist nicht (mehr) gültig.";
+    if (/nicht_gefunden/.test(m)) return "Nicht gefunden – vielleicht wurde der Auftrag gelöscht.";
+    if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "Keine Verbindung. Bitte Internet prüfen und nochmal versuchen.";
+    return "Fehler: " + m;
+  }
+
+  // Testmodus: alles nur im Browser, für die Entwicklung
+  const Test = {
+    docs: new Map(),
+    load() { try { return JSON.parse(localStorage.getItem("werkstattTest") || "[]"); } catch (_) { return []; } },
+    save(a) { try { localStorage.setItem("werkstattTest", JSON.stringify(a)); } catch (_) {} },
+    rolle(t) { return t === "mark-test" ? "mark" : t === "thomas-test" ? "thomas" : null; },
+    async rpc(fn, a) {
+      const r = this.rolle(a && a.p_token !== undefined ? a.p_token : token);
+      if (fn === "werkstatt_wer") return r;
+      if (!r) throw new Error("kein_zugang");
+      let L = this.load();
+      const mit = (x) => ({ ...x, hat_lieferschein: this.docs.has(x.id + ":lieferschein"), hat_etikett: this.docs.has(x.id + ":etikett") });
+      const jetzt = new Date().toISOString();
+      if (fn === "werkstatt_liste") return (r === "mark" ? L : L.filter((x) => x.status !== "entwurf")).map(mit);
+      if (fn === "werkstatt_speichern") {
+        if (r !== "mark") throw new Error("kein_zugang");
+        const d = a.p_daten; let x = L.find((y) => y.referenz === d.referenz);
+        if (!x) { x = { id: Date.now() % 1e9 + L.length, status: "entwurf", angelegt_am: jetzt }; L.unshift(x); }
+        Object.assign(x, d, { geaendert_am: jetzt }); this.save(L); return x.id;
+      }
+      if (fn === "werkstatt_dokument_speichern") { this.docs.set(a.p_auftrag + ":" + a.p_art, a.p_b64); return null; }
+      if (fn === "werkstatt_dokument_holen") { const b = this.docs.get(a.p_auftrag + ":" + a.p_art); if (!b) throw new Error("nicht_gefunden"); return b; }
+      const x = L.find((y) => y.id === a.p_auftrag); if (!x) throw new Error("nicht_gefunden");
+      if (fn === "werkstatt_status") {
+        x.status = a.p_status;
+        if (a.p_status === "neu") x.freigegeben_am = x.freigegeben_am || jetzt;
+        if (a.p_status === "arbeit") x.arbeit_am = jetzt;
+        x.versandt_am = a.p_status === "versandt" ? jetzt : null;
+        this.save(L); return mit(x);
+      }
+      if (fn === "werkstatt_geoeffnet") { if (r === "thomas" && !x.geoeffnet_am) { x.geoeffnet_am = jetzt; this.save(L); } return null; }
+      if (fn === "werkstatt_aendern") { x.notiz = a.p_notiz; x.frist = a.p_frist; this.save(L); return mit(x); }
+      if (fn === "werkstatt_loeschen") { this.save(L.filter((y) => y !== x)); return null; }
+      throw new Error("unbekannt: " + fn);
+    },
+  };
+
+  // ---------- Zustand ----------
+  const S = { rolle: null, liste: [], filter: "offen", offen: null, confirm: null, gedruckt: {}, fund: null, arbeitet: false, entwurf: {}, loeschArmed: null, zuletzt: null };
+  const byId = (id) => S.liste.find((x) => x.id === id);
+
+  async function laden(still) {
+    try {
+      S.liste = (await rpc("werkstatt_liste", {})) || [];
+      S.zuletzt = new Date();
+      $("#sync").textContent = "Stand " + S.zuletzt.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+      render();
+    } catch (e) {
+      if (!still) zeigeFehler(fehlerText(e));
+      else $("#sync").textContent = "Keine Verbindung";
+    }
+  }
+  function zeigeFehler(t) { main.innerHTML = `<div class="hint bad">${ic("info")}<div>${esc(t)}</div></div>`; }
+
+  // ---------- PDF öffnen ----------
+  async function oeffnePdf(id, art) {
+    const fenster = window.open("", "_blank"); // sofort öffnen, sonst blockiert der Browser
+    try {
+      if (fenster) fenster.document.write("<p style='font:16px sans-serif;padding:20px'>PDF wird geladen …</p>");
+      const b64 = await rpc("werkstatt_dokument_holen", { p_auftrag: id, p_art: art });
+      const bin = atob(String(b64).replace(/\s/g, ""));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      if (fenster) fenster.location.href = url;
+      else { const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.download = `${art}-${id}.pdf`; document.body.appendChild(a); a.click(); a.remove(); }
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+      return true;
+    } catch (e) {
+      if (fenster) fenster.close();
+      toast(fehlerText(e));
+      return false;
+    }
+  }
+
+  // ================= MARK =================
+  function renderMark() {
+    const n = (k) => S.liste.filter((o) => o.status === k).length;
+    const entwuerfe = S.liste.filter((o) => o.status === "entwurf");
+    const list = S.liste.filter((o) => o.status !== "entwurf").filter((o) => S.filter === "alle" || (S.filter === "offen" ? o.status !== "versandt" : o.status === "versandt"));
+    main.innerHTML = `
+    ${testmodus ? `<div class="hint">${ic("info")}<div><b>Testmodus:</b> noch keine Verbindung zu Supabase. Alles bleibt nur in diesem Browser.</div></div>` : ""}
+    <div class="pagehead"><h1>Werkstatt Thomas</h1><div class="sub">Was Thomas gerade hat und was schon raus ist.</div></div>
+    <div class="stats">
+      <div class="stat"><span class="bx p-neu">${ic("inbox")}</span><div><b>${n("neu")}</b><span>noch nicht angefangen</span></div></div>
+      <div class="stat"><span class="bx p-arbeit">${ic("hammer")}</span><div><b>${n("arbeit")}</b><span>in Arbeit</span></div></div>
+      <div class="stat"><span class="bx p-versandt">${ic("truck")}</span><div><b>${n("versandt")}</b><span>verschickt</span></div></div>
+    </div>
+    <div class="card">
+      <div class="row spread"><h2>Neue Unterlagen aus Billbee</h2><span class="muted small">Lieferscheine (Sammel-PDF) und Etiketten zusammen reinziehen</span></div>
+      ${S.fund ? fundHtml() : `<label class="drop" id="drop">${ic("up")}<b>PDFs hier reinziehen oder antippen</b><span>Die App ordnet Lieferschein und Etikett über die Bestellnummer zu.</span><input type="file" id="datei" accept="application/pdf,.pdf" multiple aria-label="PDFs auswählen"></label>`}
+      <div id="fortschritt" class="muted small" aria-live="polite"></div>
+    </div>
+    ${entwuerfe.length ? `<div class="card"><div class="row spread"><h2>Entwürfe – Thomas sieht sie noch nicht</h2><button class="btn-main" data-freigabe-alle="1">${ic("check")} Alle an Thomas geben</button></div><div class="list">${entwuerfe.map(liMark).join("")}</div></div>` : ""}
+    ${S.nachFreigabe ? bescheidHtml() : ""}
+    <div class="card">
+      <div class="row spread"><h2>Aufträge bei Thomas</h2>
+        <div class="filters" role="group" aria-label="Filter">${[["offen", "Offen"], ["versandt", "Verschickt"], ["alle", "Alle"]].map(([k, l]) => `<button data-filter="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join("")}</div></div>
+      <div class="list">${list.map(liMark).join("") || `<div class="muted">${S.filter === "versandt" ? "Noch nichts verschickt." : "Gerade nichts offen."}</div>`}</div>
+    </div>`;
+    verbindeDrop();
+  }
+
+  function liMark(o) {
+    const auf = S.offen === o.id;
+    const fehlt = [!o.hat_lieferschein && "Lieferschein", !o.hat_etikett && "Etikett"].filter(Boolean);
+    const info =
+      o.status === "entwurf" ? "noch nicht freigegeben"
+      : o.status === "neu" ? (o.geoeffnet_am ? "Thomas hat es angesehen " + wann(o.geoeffnet_am) : "an Thomas " + wann(o.freigegeben_am) + " · noch nicht geöffnet")
+      : o.status === "arbeit" ? "in Arbeit seit " + wann(o.arbeit_am)
+      : "verschickt " + wann(o.versandt_am);
+    const spaet = o.frist && o.status !== "versandt" && o.frist < heute();
+    let det = "";
+    if (auf) {
+      const armed = S.loeschArmed === o.id;
+      det = `<div class="ldet">
+        ${o.nachricht || o.notiz ? `<div class="extras">${o.nachricht ? `<b>Nachricht vom Kunden</b><p>${esc(o.nachricht)}</p>` : ""}${o.notiz ? `<b style="margin-top:.4rem">Deine Notiz für Thomas</b><p>${esc(o.notiz)}</p>` : ""}</div>` : ""}
+        <ul class="artl">${(o.artikel || []).map((x) => `<li>${esc(menge(x))}<b>${esc(x.nr)}</b> ${esc(x.text)}</li>`).join("")}</ul>
+        <dl class="kv"><dt>Kunde</dt><dd>${esc(String(o.adresse || o.kunde || "").replace(/\n/g, ", "))}</dd>
+          <dt>Bestellung</dt><dd>${esc(o.referenz)} · ${esc(o.kanal || "")}${o.bestelldatum ? " · " + fmtD(o.bestelldatum) : ""}</dd>
+          ${o.sendungsnr ? `<dt>Sendung</dt><dd>${esc(o.versandart || "")} · <a href="${trackingUrl(o.sendungsnr)}" target="_blank" rel="noopener">${esc(o.sendungsnr)}</a></dd>` : ""}</dl>
+        <div class="row">
+          <button data-pdf="lieferschein" data-id="${o.id}" ${o.hat_lieferschein ? "" : "disabled"}>${ic("doc")} Lieferschein</button>
+          <button data-pdf="etikett" data-id="${o.id}" ${o.hat_etikett ? "" : "disabled"}>${ic("tag")} Etikett</button>
+        </div>
+        <div class="fields">
+          <label>Notiz für Thomas<textarea class="f" id="notiz-${o.id}" rows="2" placeholder="z. B. Dübel beilegen">${esc(o.notiz || "")}</textarea></label>
+          <label>Raus bis<input class="f" type="date" id="frist-${o.id}" value="${esc(o.frist || "")}"></label>
+        </div>
+        <div class="row">
+          <button class="btn-main" data-aendern="${o.id}">Speichern</button>
+          <label class="small muted" style="display:flex;gap:6px;align-items:center">Status
+            <select class="f" style="width:auto" data-setstatus="${o.id}">${Object.entries(ST).map(([k, l]) => `<option value="${k}" ${o.status === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <button class="btn-bad ${armed ? "armed" : ""}" data-loeschen="${o.id}">${armed ? "Wirklich löschen?" : "Löschen"}</button>
+        </div>
+      </div>`;
+    }
+    return `<div class="li"><button class="lsum" data-auf="${o.id}" aria-expanded="${auf}">
+      <span class="t"><span class="mono muted">${esc(o.referenz)}</span> ${esc(titel(o))}</span>${pill(o.status)}
+      <span class="s">${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · ${o.frist ? `<span style="${spaet ? "color:var(--bad);font-weight:600" : ""}">raus bis ${fmtD(o.frist)}</span> · ` : ""}${esc(info)}${o.nachricht ? " · <b style='color:var(--walnut)'>Kundenwunsch</b>" : ""}${fehlt.length ? ` · <b style="color:var(--bad)">${fehlt.join(" + ")} fehlt</b>` : ""}</span>
+    </button>${det}</div>`;
+  }
+  function trackingUrl(nr) {
+    return /^[A-Z]{2}\d+[A-Z]{2}$/.test(nr)
+      ? "https://www.deutschepost.de/de/s/sendungsverfolgung.html?piececode=" + encodeURIComponent(nr)
+      : "https://www.dhl.de/de/privatkunden/pakete-empfangen/verfolgen.html?piececode=" + encodeURIComponent(nr);
+  }
+
+  // ---------- Upload ----------
+  function verbindeDrop() {
+    const d = $("#drop"); if (!d) return;
+    ["dragenter", "dragover"].forEach((ev) => d.addEventListener(ev, (e) => { e.preventDefault(); d.classList.add("over"); }));
+    ["dragleave", "drop"].forEach((ev) => d.addEventListener(ev, () => d.classList.remove("over")));
+    d.addEventListener("drop", (e) => { e.preventDefault(); verarbeite([...e.dataTransfer.files]); });
+    $("#datei").addEventListener("change", (e) => verarbeite([...e.target.files]));
+  }
+  async function verarbeite(files) {
+    if (!files.length) return;
+    if (!window.pdfjsLib || !window.PDFLib) { toast("PDF-Werkzeuge nicht geladen – Seite neu laden."); return; }
+    const fp = $("#fortschritt");
+    try {
+      const erg = await PdfLesen.leseDateien(files, (t) => { if (fp) fp.textContent = "Lese " + t; });
+      const vorhanden = new Map(S.liste.map((o) => [o.referenz, o]));
+      erg.auftraege.forEach((a) => { a._vorhanden = vorhanden.get(a.referenz) || null; a.frist = (a._vorhanden && a._vorhanden.frist) || plusTage(7); a.notiz = (a._vorhanden && a._vorhanden.notiz) || ""; a._mit = true; });
+      S.fund = erg;
+      render();
+    } catch (e) {
+      console.error(e);
+      if (fp) fp.textContent = "";
+      toast("Die PDFs konnten nicht gelesen werden: " + (e.message || e));
+    }
+  }
+  function fundHtml() {
+    const f = S.fund;
+    const a = f.auftraege;
+    const warn = [];
+    if (f.etikettenOhneLieferschein.length) warn.push(`${f.etikettenOhneLieferschein.length} Etikett(en) ohne passenden Lieferschein: ${f.etikettenOhneLieferschein.map((e) => esc(e.daten.referenz || e.name)).join(", ")}`);
+    if (f.unbekannt.length) warn.push(`Nicht erkannt: ${f.unbekannt.map(esc).join(", ")}`);
+    return `
+      ${warn.length ? `<div class="hint">${ic("info")}<div>${warn.join("<br>")}</div></div>` : ""}
+      ${a.length ? `<div class="muted small">${a.length} ${a.length > 1 ? "Aufträge" : "Auftrag"} gefunden. Kurz prüfen, bei Bedarf Notiz ergänzen, dann an Thomas geben.</div>` : `<div class="hint bad">${ic("info")}<div>Kein Lieferschein erkannt. Bitte die Lieferschein-PDF aus Billbee mit reinziehen.</div></div>`}
+      <div class="found">${a.map((x, i) => `
+        <div class="fa ${!x._et || !x.referenz ? "warn" : ""}">
+          <div class="fa-head"><b>${esc(titel(x))}</b><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-mit="${i}" ${x._mit ? "checked" : ""}> übernehmen</label></div>
+          <div class="muted small">${esc(x.referenz || "Referenz fehlt")} · ${esc(x.kanal || "")} · ${esc(x.kunde || "")}${ort(x) ? ", " + esc(ort(x)) : ""}</div>
+          <ul class="artl">${x.artikel.map((y) => `<li>${esc(menge(y))}<b>${esc(y.nr)}</b> ${esc(y.text)}</li>`).join("")}</ul>
+          ${x.nachricht ? `<div class="extras"><b>Nachricht vom Kunden</b><p>${esc(x.nachricht)}</p></div>` : ""}
+          <div class="chips">
+            <span class="chip ok">${ic("check")} Lieferschein${x._ls.length > 1 ? ` (${x._ls.length} Seiten)` : ""}</span>
+            ${x._et ? `<span class="chip ok">${ic("check")} Etikett · ${esc(x.versandart)}</span>` : `<span class="chip no">${ic("x")} Etikett fehlt</span>`}
+            ${x._vorhanden ? `<span class="chip q">schon vorhanden – wird aktualisiert</span>` : ""}
+          </div>
+          <div class="fields">
+            <label>Notiz für Thomas<textarea class="f" data-fnotiz="${i}" rows="2" placeholder="z. B. Dübel beilegen, extra gut verpacken">${esc(x.notiz)}</textarea></label>
+            <label>Raus bis<input class="f" type="date" data-ffrist="${i}" value="${esc(x.frist)}"></label>
+          </div>
+        </div>`).join("")}</div>
+      <div class="row">
+        ${a.length ? `<button class="btn-main" id="fundGo" ${S.arbeitet ? "disabled" : ""}>${ic("check")} An Thomas geben</button><button id="fundEntwurf" ${S.arbeitet ? "disabled" : ""}>Nur speichern</button>` : ""}
+        <button id="fundWeg" ${S.arbeitet ? "disabled" : ""}>Verwerfen</button>
+      </div>`;
+  }
+  async function fundSpeichern(freigeben) {
+    const f = S.fund;
+    // Eingaben übernehmen
+    document.querySelectorAll("[data-fnotiz]").forEach((el) => (f.auftraege[+el.dataset.fnotiz].notiz = el.value.trim()));
+    document.querySelectorAll("[data-ffrist]").forEach((el) => (f.auftraege[+el.dataset.ffrist].frist = el.value));
+    const auswahl = f.auftraege.filter((x) => x._mit && x.referenz);
+    if (!auswahl.length) { toast("Nichts ausgewählt."); return; }
+    S.arbeitet = true; render();
+    const fp = () => $("#fortschritt");
+    const neueRefs = [];
+    try {
+      let n = 0;
+      for (const x of auswahl) {
+        n++;
+        if (fp()) fp().textContent = `Speichere ${n} von ${auswahl.length}: ${x.referenz}`;
+        const daten = { referenz: x.referenz, kanal: x.kanal, lieferschein_nr: x.lieferschein_nr, bestelldatum: x.bestelldatum, kunde: x.kunde, adresse: x.adresse, artikel: x.artikel, nachricht: x.nachricht, notiz: x.notiz || null, sendungsnr: x.sendungsnr || null, versandart: x.versandart || null, frist: x.frist || null };
+        const id = await rpc("werkstatt_speichern", { p_daten: daten });
+        if (x.notiz === "" && x._vorhanden && x._vorhanden.notiz) await rpc("werkstatt_aendern", { p_auftrag: id, p_notiz: "", p_frist: x.frist || null });
+        const ls = await PdfLesen.baue(f.quellen, x._ls);
+        await rpc("werkstatt_dokument_speichern", { p_auftrag: id, p_art: "lieferschein", p_dateiname: `Lieferschein ${x.referenz}.pdf`, p_b64: ls });
+        if (x._et) {
+          const et = await PdfLesen.baue(f.quellen, [x._et]);
+          await rpc("werkstatt_dokument_speichern", { p_auftrag: id, p_art: "etikett", p_dateiname: x._et.name, p_b64: et });
+        }
+        if (freigeben && (!x._vorhanden || x._vorhanden.status === "entwurf")) await rpc("werkstatt_status", { p_auftrag: id, p_status: "neu" });
+        neueRefs.push(titel(x));
+      }
+      S.fund = null;
+      if (freigeben) S.nachFreigabe = neueRefs;
+      toast(freigeben ? (auswahl.length > 1 ? `${auswahl.length} Aufträge stehen jetzt bei Thomas.` : "Der Auftrag steht jetzt bei Thomas.") : "Als Entwurf gespeichert.");
+    } catch (e) {
+      toast(fehlerText(e));
+    } finally {
+      S.arbeitet = false;
+      await laden();
+    }
+  }
+  function bescheidHtml() {
+    const text = `Hallo Thomas, ${S.nachFreigabe.length === 1 ? "ein neuer Auftrag ist" : S.nachFreigabe.length + " neue Aufträge sind"} in deiner Liste:\n${S.nachFreigabe.map((t) => "• " + t).join("\n")}\n\nAlles zum Drucken findest du dort. Danke!`;
+    return `<div class="card" style="border-color:var(--accent)"><div class="row spread"><h2>Thomas Bescheid geben</h2><button data-bescheid-zu="1" aria-label="Schließen">${ic("x")}</button></div>
+      <textarea class="f" id="bescheidText" rows="5">${esc(text)}</textarea>
+      <div class="row"><a class="btn btn-main" id="waLink" href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">${ic("chat")} Per WhatsApp schicken</a><button id="bescheidKopie">Text kopieren</button></div></div>`;
+  }
+
+  // ================= THOMAS =================
+  function renderThomas() {
+    const offen = S.liste.filter((o) => o.status === "neu" || o.status === "arbeit");
+    const raus = S.liste.filter((o) => o.status === "versandt");
+    main.innerHTML = `
+    ${testmodus ? `<div class="hint">${ic("info")}<div><b>Testmodus</b></div></div>` : ""}
+    <div class="phone">
+      <div class="thead"><h1>Hallo Thomas</h1><div class="muted">Antippen, drucken, Stand drücken. Fertig.</div></div>
+      <div class="tsec">Zu tun (${offen.length})</div>
+      ${offen.map(tJob).join("") || `<div class="card muted">Gerade nichts zu tun.</div>`}
+      ${raus.length ? `<div class="tsec">Verschickt (letzte 14 Tage)</div>${raus.map(tJob).join("")}` : ""}
+      <div class="muted small" style="text-align:center;padding-top:8px">Tipp: Diese Seite als Lesezeichen speichern oder „Zum Startbildschirm hinzufügen“.</div>
+    </div>`;
+  }
+  function tJob(o) {
+    const auf = S.offen === o.id;
+    const neu = o.status === "neu" && !o.geoeffnet_am;
+    const pr = S.gedruckt[o.id] || {};
+    let body = "";
+    if (auf) {
+      const conf = S.confirm === o.id;
+      body = `<div class="tbody">
+        ${o.nachricht || o.notiz ? `<div class="extras">${o.nachricht ? `<b>Wunsch vom Kunden</b><p>${esc(o.nachricht)}</p>` : ""}${o.notiz ? `<b style="margin-top:.4rem">Von Mark</b><p>${esc(o.notiz)}</p>` : ""}</div>` : ""}
+        <ul class="artl" style="font-size:1rem">${(o.artikel || []).map((x) => `<li>${esc(menge(x))}<b>${esc(x.nr)}</b> ${esc(x.text)}</li>`).join("")}</ul>
+        <dl class="kv"><dt>Raus bis</dt><dd><b>${fmtD(o.frist)}</b></dd><dt>An</dt><dd>${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""}</dd><dt>Versand</dt><dd>${esc(o.versandart || "–")}</dd></dl>
+        <div class="tsec">Drucken</div>
+        <button class="bigbtn ${pr.lieferschein ? "done" : ""}" data-pdf="lieferschein" data-id="${o.id}" ${o.hat_lieferschein ? "" : "disabled"}>${ic("print")}<span>Lieferschein<small>normaler Drucker · A4${pr.lieferschein ? " · geöffnet ✓" : ""}${o.hat_lieferschein ? "" : " · fehlt noch"}</small></span></button>
+        <button class="bigbtn ${pr.etikett ? "done" : ""}" data-pdf="etikett" data-id="${o.id}" ${o.hat_etikett ? "" : "disabled"}>${ic("tag")}<span>Versandetikett<small>Etikettendrucker${pr.etikett ? " · geöffnet ✓" : ""}${o.hat_etikett ? "" : " · fehlt noch"}</small></span></button>
+        <div class="tsec">Stand</div>
+        ${conf
+          ? `<div class="confirm"><b>Paket ist wirklich raus?</b><div class="row"><button class="btn-main" data-ja="${o.id}">Ja, verschickt</button><button data-nein="1">Nein</button></div></div>`
+          : `<div class="statusbtns">
+              <button data-st="arbeit" data-id="${o.id}" aria-pressed="${o.status === "arbeit"}" ${o.status === "versandt" ? "disabled" : ""}>${ic("hammer")}In Arbeit</button>
+              <button data-st="versandt" data-id="${o.id}" aria-pressed="${o.status === "versandt"}" ${o.status === "versandt" ? "disabled" : ""}>${ic("truck")}Verschickt</button></div>`}
+      </div>`;
+    }
+    return `<div class="tjob ${neu ? "isnew" : ""} ${auf ? "open" : ""}">
+      <button class="tsum" data-auf="${o.id}" aria-expanded="${auf}">
+        <span class="txt"><span class="t">${esc(titel(o))}</span><span class="s">${esc(o.referenz)} · raus bis ${fmtD(o.frist)}${o.nachricht || o.notiz ? ' · <b style="color:var(--walnut)">Wunsch beachten</b>' : ""}</span></span>
+        ${neu ? '<span class="pill p-neu">NEU</span>' : pill(o.status)}${ic("chev", "ic chev")}
+      </button>${body}</div>`;
+  }
+
+  // ================= Ablauf =================
+  function render() {
+    if (S.rolle === "mark") renderMark();
+    else if (S.rolle === "thomas") renderThomas();
+  }
+  async function aktion(fn, args, okText) {
+    try { const r = await rpc(fn, args); if (okText) toast(okText); await laden(true); return r; }
+    catch (e) { toast(fehlerText(e)); }
+  }
+
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("button,[data-mit]");
+    if (!b) return;
+    const d = b.dataset;
+    if (d.filter) { S.filter = d.filter; render(); return; }
+    if (d.auf) {
+      const id = +d.auf;
+      S.offen = S.offen === id ? null : id; S.confirm = null; S.loeschArmed = null;
+      render();
+      const o = byId(id);
+      if (S.rolle === "thomas" && S.offen === id && o && !o.geoeffnet_am) { o.geoeffnet_am = new Date().toISOString(); rpc("werkstatt_geoeffnet", { p_auftrag: id }).catch(() => {}); }
+      return;
+    }
+    if (d.pdf) { const ok = await oeffnePdf(+d.id, d.pdf); if (ok) { (S.gedruckt[d.id] = S.gedruckt[d.id] || {})[d.pdf] = true; render(); } return; }
+    if (d.st) {
+      if (d.st === "versandt") { S.confirm = +d.id; render(); return; }
+      await aktion("werkstatt_status", { p_auftrag: +d.id, p_status: "arbeit" }, "Danke! Mark sieht: In Arbeit");
+      return;
+    }
+    if (d.ja) { S.confirm = null; S.offen = null; await aktion("werkstatt_status", { p_auftrag: +d.ja, p_status: "versandt" }, "Danke! Mark sieht: Verschickt"); return; }
+    if (d.nein) { S.confirm = null; render(); return; }
+    if (d.aendern) {
+      const id = +d.aendern;
+      await aktion("werkstatt_aendern", { p_auftrag: id, p_notiz: $("#notiz-" + id).value.trim(), p_frist: $("#frist-" + id).value || null }, "Gespeichert");
+      return;
+    }
+    if (d.loeschen) {
+      const id = +d.loeschen;
+      if (S.loeschArmed !== id) { S.loeschArmed = id; render(); return; }
+      S.loeschArmed = null; S.offen = null;
+      await aktion("werkstatt_loeschen", { p_auftrag: id }, "Gelöscht");
+      return;
+    }
+    if (d.freigabeAlle) {
+      const ent = S.liste.filter((o) => o.status === "entwurf");
+      for (const o of ent) { try { await rpc("werkstatt_status", { p_auftrag: o.id, p_status: "neu" }); } catch (err) { toast(fehlerText(err)); break; } }
+      S.nachFreigabe = ent.map(titel);
+      await laden(true); toast("Stehen jetzt bei Thomas.");
+      return;
+    }
+    if (d.bescheidZu) { S.nachFreigabe = null; render(); return; }
+    if (b.id === "bescheidKopie") {
+      const ta = $("#bescheidText");
+      try { await navigator.clipboard.writeText(ta.value); toast("Text kopiert"); } catch (_) { ta.select(); toast("Text markiert – mit Strg+C kopieren"); }
+      return;
+    }
+    if (b.id === "fundGo") { fundSpeichern(true); return; }
+    if (b.id === "fundEntwurf") { fundSpeichern(false); return; }
+    if (b.id === "fundWeg") { S.fund = null; render(); return; }
+  });
+  document.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.dataset.mit !== undefined && S.fund) S.fund.auftraege[+t.dataset.mit]._mit = t.checked;
+    if (t.dataset.setstatus) aktion("werkstatt_status", { p_auftrag: +t.dataset.setstatus, p_status: t.value }, "Status geändert");
+  });
+  document.addEventListener("input", (e) => {
+    const t = e.target;
+    if (t.id === "bescheidText") { const a = $("#waLink"); if (a) a.href = "https://wa.me/?text=" + encodeURIComponent(t.value); }
+  });
+
+  // Start
+  (async function start() {
+    if (!token) { zeigeFehler("Bitte den persönlichen Link benutzen, den Mark dir geschickt hat."); return; }
+    try { S.rolle = await rpc("werkstatt_wer", {}); }
+    catch (e) { zeigeFehler(fehlerText(e)); return; }
+    if (!S.rolle) { zeigeFehler("Dieser Link ist nicht (mehr) gültig."); return; }
+    $("#wer").textContent = S.rolle === "mark" ? "Übersicht für Mark" : "Aufträge für Thomas";
+    document.title = S.rolle === "mark" ? "Werkstatt – Mark" : "Werkstatt";
+    await laden();
+    const darf = () => !document.hidden && !S.fund && !S.arbeitet && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "");
+    setInterval(() => { if (darf()) laden(true); }, 60000);
+    document.addEventListener("visibilitychange", () => { if (darf()) laden(true); });
+    window.addEventListener("hashchange", () => location.reload());
+  })();
+})();

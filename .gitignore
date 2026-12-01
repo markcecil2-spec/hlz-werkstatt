@@ -1,0 +1,5 @@
+# Niemals Kundendaten oder Geheimlinks ins Repo
+*.pdf
+*PRIVAT*
+_test/
+node_modules/
