@@ -162,3 +162,20 @@ input.f:focus,textarea.f:focus,select.f:focus{outline:none;border-color:var(--ac
 .tz:last-child{border-bottom:0}
 .tz-t{min-width:0;font-weight:500}
 button.small{font-size:.84rem;padding:.3rem .8rem}
+
+/* Thomas: eingeklappte Zeilen mit Auswahlkästchen + Sammeldruck-Leiste */
+.tliste{display:flex;flex-direction:column;gap:10px}
+.tk{padding:0;gap:0;overflow:hidden}
+.tk-row{display:flex;align-items:center;gap:4px;padding-left:16px}
+.tsel{width:1.3rem;height:1.3rem;accent-color:var(--accent);flex:none;cursor:pointer}
+.tk-sum{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:14px 16px;border:0;border-radius:0;background:none;text-align:left;font-weight:400}
+.tk-sum:hover{background:var(--bg)}
+.tk-sum .txt{flex:1;min-width:0}
+.tk-sum .t{display:block;font:700 1.1rem/1.3 var(--display)}
+.tk-sum .s{display:block;color:var(--muted);font-size:.88rem}
+.tk.open .chev{transform:rotate(90deg)}
+.tk .tk-grid{padding:4px 20px 20px 52px;border-top:1px solid var(--line);padding-top:16px}
+@media (max-width:860px){.tk .tk-grid{padding-left:20px}}
+.tbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 16px;position:sticky;top:calc(env(safe-area-inset-top,0px) + 58px);z-index:6;box-shadow:0 2px 6px rgba(60,40,20,.08)}
+.tchk{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}
+.tchk input{width:1.3rem;height:1.3rem;accent-color:var(--accent)}

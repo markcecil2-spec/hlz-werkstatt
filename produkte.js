@@ -1,21 +1,10 @@
-// Kurznamen für Thomas: Artikelnummer (Anfang) → Name. Längster passender Anfang gewinnt.
-// Fehlt ein Eintrag, zeigt die App nur die Artikelnummer. Hier einfach ergänzen oder ändern.
+// Thomas' Produkte (Stand: Preisliste vom 02.12.2026): Artikelnummer (Anfang) → Kurzname.
+// Thomas sieht NUR Artikel, die hier stehen. Alles andere (z. B. Haken einzeln, Gutschein, Artikel,
+// die Mark selbst macht) bleibt in seiner Liste weg; Aufträge ganz ohne diese Artikel erscheinen bei ihm nicht.
+// Neues Produkt für Thomas? Eine Zeile ergänzen.
 window.PRODUKTE = [
+  ["ARUH-01", "Regal mit/ohne Waldkante"],
   ["WALDO", "Garderobe Waldkante"],
-  ["KEYBRD-01", "Schlüsselbrett Bergmotiv"],
-  ["KEYBRD-03", "Schlüsselbrett mit Ablage"],
-  ["KEYBRD-04", "Schlüsselbalken"],
+  ["ARUH-06", "Bilderleiste"],
   ["KEYBRD-05", "Schlüsselbrett Waldkante"],
-  ["KEYBRD-08", "Schlüsselbrett mit Ablage (B)"],
-  ["GADI", "Wandgarderobe"],
-  ["MINI-ECK", "Schwebe-Regal eckig"],
-  ["MINI-RUKA", "Schwebe-Regal rund"],
-  ["MAXIHARU", "Halbmond-Regal"],
-  ["REG-SCHW", "Schwebe-Regal Schweizer Kante"],
-  ["ARUH", "Wandregal"],
-  ["KNTBRTT-SBF", "Knotenbrett Bootsführerschein"],
-  ["KNTBRTT-SEGEL", "Knotenbrett Segelschiff"],
-  ["TAVERO", "Schlüsselbrett Tavero"],
-  ["KARTSTAE", "Kartenständer"],
-  ["DOHA", "Doppelhaken"],
 ];

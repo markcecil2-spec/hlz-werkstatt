@@ -36,8 +36,8 @@
   }
   const ort = (a) => { const z = String(a.adresse || "").split("\n").filter(Boolean); const plz = z.find((x) => /\b\d{4,5}\b/.test(x)); return plz || z[z.length - 1] || ""; };
   const menge = (x) => (x.menge && x.menge !== "1" ? x.menge + " × " : "");
-  const titel = (a) => {
-    const art = a.artikel || [];
+  const titel = (a, list) => {
+    const art = list || a.artikel || [];
     if (!art.length) return a.referenz;
     const erst = art[0];
     const kurz = (erst.nr || erst.text.split(/[,|–-]/)[0]).trim();
@@ -216,7 +216,7 @@
     }
     return `<div class="li"><button class="lsum" data-auf="${o.id}" aria-expanded="${auf}">
       <span class="t"><span class="mono muted">${esc(o.referenz)}</span> ${esc(titel(o))}</span>${pill(o.status)}
-      <span class="s">${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · ${o.frist ? `<span style="${spaet ? "color:var(--bad);font-weight:600" : ""}">raus bis ${fmtD(o.frist)}</span> · ` : ""}${esc(info)}${o.nachricht ? " · <b style='color:var(--walnut)'>Kundenwunsch</b>" : ""}${fehlt.length ? ` · <b style="color:var(--bad)">${fehlt.join(" + ")} fehlt</b>` : ""}</span>
+      <span class="s">${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · ${o.frist ? `<span style="${spaet ? "color:var(--bad);font-weight:600" : ""}">raus bis ${fmtD(o.frist)}</span> · ` : ""}${esc(info)}${o.nachricht ? " · <b style='color:var(--walnut)'>Kundenwunsch</b>" : ""}${!fuerThomas(o) ? " · <b style='color:var(--warn)'>nicht für Thomas</b>" : ""}${fehlt.length ? ` · <b style="color:var(--bad)">${fehlt.join(" + ")} fehlt</b>` : ""}</span>
     </button>${det}</div>`;
   }
   function trackingUrl(nr) {
@@ -326,40 +326,59 @@
   // ================= THOMAS (PC-Ansicht) =================
   const PRODUKTE = (window.PRODUKTE || []).slice().sort((a, b) => b[0].length - a[0].length);
   const produktName = (nr) => { const n = String(nr || "").toUpperCase(); const p = PRODUKTE.find(([k]) => n.startsWith(k)); return p ? p[1] : ""; };
+  // Nur Artikel, die Thomas herstellt (siehe produkte.js)
+  const istThomas = (x) => !!produktName(x.nr);
+  const thomasArtikel = (o) => (o.artikel || []).filter(istThomas);
+  const fuerThomas = (o) => thomasArtikel(o).length > 0;
   function artZeile(x) {
     if (!x.nr) return esc(menge(x)) + esc(String(x.text || "").slice(0, 80));
     const rest = [produktName(x.nr), x.kurz].filter(Boolean).join(" · ");
     return `${esc(menge(x))}<b>${esc(x.nr)}</b>${rest ? ` <span class="muted">${esc(rest)}</span>` : ""}`;
   }
-  S.gemeldet = new Set(); S.neuSess = new Set();
+  S.sel = new Set(); S.aufT = new Set();
+  const b64Bytes = (b64) => { const bin = atob(String(b64).replace(/\s/g, "")); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+
   function renderThomas() {
-    const offen = S.liste.filter((o) => o.status === "neu" || o.status === "arbeit");
-    const raus = S.liste.filter((o) => o.status === "versandt");
-    for (const o of offen) {
-      if (o.status === "neu" && !o.geoeffnet_am && !S.gemeldet.has(o.id)) {
-        S.gemeldet.add(o.id); S.neuSess.add(o.id);
-        rpc("werkstatt_geoeffnet", { p_auftrag: o.id }).catch(() => {});
-      }
-    }
+    const offen = S.liste.filter((o) => (o.status === "neu" || o.status === "arbeit") && fuerThomas(o));
+    const raus = S.liste.filter((o) => o.status === "versandt" && fuerThomas(o));
+    for (const id of [...S.sel]) if (!offen.some((o) => o.id === id)) S.sel.delete(id);
+    const gewaehlt = offen.filter((o) => S.sel.has(o.id));
+    const nL = gewaehlt.filter((o) => o.hat_lieferschein).length;
+    const nE = gewaehlt.filter((o) => o.hat_etikett).length;
     main.innerHTML = `
     ${testmodus ? `<div class="hint">${ic("info")}<div><b>Testmodus</b></div></div>` : ""}
     <div class="pc">
-      <div class="row spread"><div><h1 style="font-size:1.7rem">Hallo Thomas</h1><div class="muted">Drucken, dann „In Arbeit“ und „Verschickt“ drücken.</div></div><div class="muted">${offen.length} ${offen.length === 1 ? "Auftrag" : "Aufträge"} offen</div></div>
-      ${offen.map(tKarte).join("") || `<div class="card muted">Gerade nichts zu tun.</div>`}
+      <div class="row spread"><div><h1 style="font-size:1.7rem">Hallo Thomas</h1><div class="muted">Auftrag aufklappen, drucken, dann „In Arbeit“ und „Verschickt“ drücken.</div></div><div class="muted">${offen.length} ${offen.length === 1 ? "Auftrag" : "Aufträge"} offen</div></div>
+      ${offen.length ? `<div class="tbar">
+        <label class="tchk"><input type="checkbox" id="selAlle" ${gewaehlt.length === offen.length ? "checked" : ""}> Alle auswählen</label>
+        <span class="muted small">${gewaehlt.length} ausgewählt</span>
+        <div class="row" style="margin-left:auto">
+          <button class="btn-main" data-druck="lieferschein" ${nL ? "" : "disabled"}>${ic("print")} Lieferscheine drucken (${nL})</button>
+          <button class="btn-main" data-druck="etikett" ${nE ? "" : "disabled"}>${ic("tag")} Etiketten drucken (${nE})</button>
+        </div></div>` : ""}
+      <div class="tliste">${offen.map(tKarte).join("") || `<div class="card muted">Gerade nichts zu tun.</div>`}</div>
       ${raus.length ? `<div class="tsec">Verschickt (letzte 14 Tage)</div><div class="card"><div class="list">${raus.map(tZeile).join("")}</div></div>` : ""}
     </div>`;
   }
   function tKarte(o) {
-    const neu = S.neuSess.has(o.id) && o.status === "neu";
+    const auf = S.aufT.has(o.id);
+    const neu = o.status === "neu" && !o.geoeffnet_am;
     const pr = S.gedruckt[o.id] || {};
     const conf = S.confirm === o.id;
-    const art = (o.artikel || []).filter((x) => x.nr || x.text);
-    return `<section class="tk ${neu ? "isnew" : ""}" aria-label="Auftrag ${esc(o.referenz)}">
-      <div class="tk-head"><h2>${esc(titel(o))}</h2><span class="muted mono">${esc(o.referenz)}</span>${neu ? '<span class="pill p-neu">NEU</span>' : pill(o.status)}</div>
-      <div class="tk-grid">
+    const art = thomasArtikel(o);
+    const fremd = (o.artikel || []).length - art.length;
+    const wunsch = o.nachricht || o.notiz;
+    const kopf = `<div class="tk-row">
+      <input type="checkbox" class="tsel" data-sel="${o.id}" ${S.sel.has(o.id) ? "checked" : ""} aria-label="Auftrag ${esc(o.referenz)} auswählen">
+      <button class="tk-sum" data-tauf="${o.id}" aria-expanded="${auf}">
+        <span class="txt"><span class="t">${esc(titel(o, art))}</span><span class="s"><span class="mono">${esc(o.referenz)}</span> · ${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · raus bis <b>${fmtD(o.frist)}</b>${wunsch ? ' · <b style="color:var(--walnut)">Wunsch beachten</b>' : ""}</span></span>
+        ${neu ? '<span class="pill p-neu">NEU</span>' : pill(o.status)}${ic("chev", "ic chev")}
+      </button></div>`;
+    const body = !auf ? "" : `<div class="tk-grid">
         <div class="tk-info">
-          ${o.nachricht || o.notiz ? `<div class="extras">${o.nachricht ? `<b>Wunsch vom Kunden</b><p>${esc(o.nachricht)}</p>` : ""}${o.notiz ? `<b style="margin-top:.4rem">Von Mark</b><p>${esc(o.notiz)}</p>` : ""}</div>` : ""}
+          ${wunsch ? `<div class="extras">${o.nachricht ? `<b>Wunsch vom Kunden</b><p>${esc(o.nachricht)}</p>` : ""}${o.notiz ? `<b style="margin-top:.4rem">Von Mark</b><p>${esc(o.notiz)}</p>` : ""}</div>` : ""}
           <ul class="tart">${art.map((x) => `<li>${artZeile(x)}</li>`).join("")}</ul>
+          ${fremd > 0 ? `<div class="muted small">+ ${fremd} weiter${fremd > 1 ? "e" : "er"} Artikel macht Mark (nicht herstellen)</div>` : ""}
           <dl class="kv"><dt>Raus bis</dt><dd><b>${fmtD(o.frist)}</b></dd><dt>An</dt><dd>${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""}</dd><dt>Versand</dt><dd>${esc(o.versandart || "–")}</dd></dl>
         </div>
         <div class="tk-act">
@@ -373,11 +392,38 @@
                 <button data-st="arbeit" data-id="${o.id}" aria-pressed="${o.status === "arbeit"}">${ic("hammer")}In Arbeit</button>
                 <button data-st="versandt" data-id="${o.id}">${ic("truck")}Verschickt</button></div>`}
         </div>
-      </div></section>`;
+      </div>`;
+    return `<section class="tk ${neu ? "isnew" : ""} ${auf ? "open" : ""}" aria-label="Auftrag ${esc(o.referenz)}">${kopf}${body}</section>`;
   }
   function tZeile(o) {
-    return `<div class="tz"><div class="tz-t"><span class="mono muted">${esc(o.referenz)}</span> ${esc(titel(o))}<div class="muted small">${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · verschickt ${esc(wann(o.versandt_am))}</div></div>
+    return `<div class="tz"><div class="tz-t"><span class="mono muted">${esc(o.referenz)}</span> ${esc(titel(o, thomasArtikel(o)))}<div class="muted small">${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · verschickt ${esc(wann(o.versandt_am))}</div></div>
       <div class="row"><button class="small" data-pdf="lieferschein" data-id="${o.id}" ${o.hat_lieferschein ? "" : "disabled"}>${ic("doc")} Lieferschein</button><button class="small" data-pdf="etikett" data-id="${o.id}" ${o.hat_etikett ? "" : "disabled"}>${ic("tag")} Etikett</button></div></div>`;
+  }
+  // Alle ausgewählten Lieferscheine bzw. Etiketten zu EINEM PDF zusammenfügen und öffnen
+  async function druckeAuswahl(art) {
+    const ids = S.liste.filter((o) => (o.status === "neu" || o.status === "arbeit") && fuerThomas(o) && S.sel.has(o.id) && (art === "lieferschein" ? o.hat_lieferschein : o.hat_etikett)).map((o) => o.id);
+    if (!ids.length) { toast("Erst Aufträge ankreuzen."); return; }
+    if (!window.PDFLib) { toast("PDF-Werkzeug nicht geladen – Seite neu laden."); return; }
+    const fenster = window.open("", "_blank");
+    try {
+      if (fenster) fenster.document.write("<p style='font:16px sans-serif;padding:20px'>PDF wird zusammengestellt …</p>");
+      const { PDFDocument } = PDFLib;
+      const neu = await PDFDocument.create();
+      for (const id of ids) {
+        const src = await PDFDocument.load(b64Bytes(await rpc("werkstatt_dokument_holen", { p_auftrag: id, p_art: art })), { ignoreEncryption: true });
+        (await neu.copyPages(src, src.getPageIndices())).forEach((p) => neu.addPage(p));
+      }
+      const url = URL.createObjectURL(new Blob([await neu.save()], { type: "application/pdf" }));
+      if (fenster) fenster.location.href = url;
+      else { const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.download = `${art}-sammel.pdf`; document.body.appendChild(a); a.click(); a.remove(); }
+      setTimeout(() => URL.revokeObjectURL(url), 180000);
+      ids.forEach((id) => ((S.gedruckt[id] = S.gedruckt[id] || {})[art] = true));
+      toast(`${ids.length} ${art === "lieferschein" ? "Lieferschein(e)" : "Etikett(en)"} in einem PDF geöffnet.`);
+      render();
+    } catch (e) {
+      if (fenster) fenster.close();
+      toast(fehlerText(e));
+    }
   }
 
   // ================= Ablauf =================
@@ -395,6 +441,17 @@
     if (!b) return;
     const d = b.dataset;
     if (d.filter) { S.filter = d.filter; render(); return; }
+    if (d.tauf) {
+      const id = +d.tauf;
+      if (S.aufT.has(id)) S.aufT.delete(id);
+      else {
+        S.aufT.add(id);
+        const o = byId(id);
+        if (o && o.status === "neu" && !o.geoeffnet_am) { o.geoeffnet_am = new Date().toISOString(); rpc("werkstatt_geoeffnet", { p_auftrag: id }).catch(() => {}); }
+      }
+      render(); return;
+    }
+    if (d.druck) { druckeAuswahl(d.druck); return; }
     if (d.auf) {
       const id = +d.auf;
       S.offen = S.offen === id ? null : id; S.confirm = null; S.loeschArmed = null;
@@ -442,6 +499,8 @@
   });
   document.addEventListener("change", (e) => {
     const t = e.target;
+    if (t.dataset.sel !== undefined) { const id = +t.dataset.sel; t.checked ? S.sel.add(id) : S.sel.delete(id); render(); return; }
+    if (t.id === "selAlle") { const ids = S.liste.filter((o) => (o.status === "neu" || o.status === "arbeit") && fuerThomas(o)).map((o) => o.id); S.sel = t.checked ? new Set(ids) : new Set(); render(); return; }
     if (t.dataset.mit !== undefined && S.fund) S.fund.auftraege[+t.dataset.mit]._mit = t.checked;
     if (t.dataset.setstatus) aktion("werkstatt_status", { p_auftrag: +t.dataset.setstatus, p_status: t.value }, "Status geändert");
   });
