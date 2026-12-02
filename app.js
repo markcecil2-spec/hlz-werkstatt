@@ -162,9 +162,9 @@
     ${testmodus ? `<div class="hint">${ic("info")}<div><b>Testmodus:</b> noch keine Verbindung zu Supabase. Alles bleibt nur in diesem Browser.</div></div>` : ""}
     <div class="pagehead"><h1>Werkstatt Thomas</h1><div class="sub">Was Thomas gerade hat und was schon raus ist.</div></div>
     <div class="stats">
-      <div class="stat"><span class="bx p-neu">${ic("inbox")}</span><div><b>${n("neu")}</b><span>noch nicht angefangen</span></div></div>
-      <div class="stat"><span class="bx p-arbeit">${ic("hammer")}</span><div><b>${n("arbeit")}</b><span>in Arbeit</span></div></div>
-      <div class="stat"><span class="bx p-versandt">${ic("truck")}</span><div><b>${n("versandt")}</b><span>verschickt</span></div></div>
+      <div class="stat s-neu"><span class="bx p-neu">${ic("inbox")}</span><div><b>${n("neu")}</b><span>noch nicht angefangen</span></div></div>
+      <div class="stat s-arbeit"><span class="bx p-arbeit">${ic("hammer")}</span><div><b>${n("arbeit")}</b><span>in Arbeit</span></div></div>
+      <div class="stat s-versandt"><span class="bx p-versandt">${ic("truck")}</span><div><b>${n("versandt")}</b><span>verschickt</span></div></div>
     </div>
     <div class="card">
       <div class="row spread"><h2>Neue Unterlagen aus Billbee</h2><span class="muted small">Lieferscheine (Sammel-PDF) und Etiketten zusammen reinziehen</span></div>
@@ -394,7 +394,7 @@
                 <button data-st="versandt" data-id="${o.id}">${ic("truck")}Verschickt</button></div>`}
         </div>
       </div>`;
-    return `<section class="tk ${neu ? "isnew" : ""} ${auf ? "open" : ""}" aria-label="Auftrag ${esc(o.referenz)}">${kopf}${body}</section>`;
+    return `<section class="tk s-${o.status} ${neu ? "isnew" : ""} ${auf ? "open" : ""}" aria-label="Auftrag ${esc(o.referenz)}">${kopf}${body}</section>`;
   }
   function tZeile(o) {
     return `<div class="tz"><div class="tz-t"><span class="mono muted">${esc(o.referenz)}</span> ${esc(titel(o, thomasArtikel(o)))}<div class="muted small">${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · verschickt ${esc(wann(o.versandt_am))}</div></div>

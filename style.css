@@ -179,3 +179,16 @@ button.small{font-size:.84rem;padding:.3rem .8rem}
 .tbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 16px;position:sticky;top:calc(env(safe-area-inset-top,0px) + 58px);z-index:6;box-shadow:0 2px 6px rgba(60,40,20,.08)}
 .tchk{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}
 .tchk input{width:1.3rem;height:1.3rem;accent-color:var(--accent)}
+
+/* Kacheln farblich nach Stand: Neu = Walnuss, In Arbeit = Bernstein, Verschickt = Grün */
+.s-neu{--tint:var(--walnut);--tint-weak:var(--walnut-weak)}
+.s-arbeit{--tint:var(--warn);--tint-weak:var(--warn-weak)}
+.s-versandt{--tint:var(--ok);--tint-weak:var(--ok-weak)}
+.tk.s-neu,.tk.s-arbeit,.tk.s-versandt,.stat.s-neu,.stat.s-arbeit,.stat.s-versandt{
+  background:color-mix(in srgb,var(--tint-weak) 55%,var(--surface));
+  border-color:color-mix(in srgb,var(--tint) 35%,var(--line))}
+.tk.s-neu:hover,.tk.s-arbeit:hover,.tk.s-versandt:hover{border-color:color-mix(in srgb,var(--tint) 60%,var(--line))}
+.tk .tk-sum:hover{background:color-mix(in srgb,var(--tint-weak) 80%,transparent)}
+.tk.isnew{border-color:var(--walnut);box-shadow:0 0 0 1px var(--walnut)}
+.tk .tk-act{background:color-mix(in srgb,var(--tint-weak) 35%,var(--bg))}
+.tk .tk-grid{border-top-color:color-mix(in srgb,var(--tint) 25%,var(--line))}
