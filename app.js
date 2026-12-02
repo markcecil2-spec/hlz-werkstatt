@@ -254,7 +254,7 @@
     try {
       const erg = await PdfLesen.leseDateien(files, (t) => { if (fp) fp.textContent = "Lese " + t; });
       const vorhanden = new Map(S.liste.map((o) => [o.referenz, o]));
-      erg.auftraege.forEach((a) => { a._vorhanden = vorhanden.get(a.referenz) || null; a.frist = (a._vorhanden && a._vorhanden.frist) || plusTage(7); a.notiz = (a._vorhanden && a._vorhanden.notiz) || ""; a._mit = true; });
+      erg.auftraege.forEach((a) => { a._vorhanden = vorhanden.get(a.referenz) || null; a.frist = (a._vorhanden && a._vorhanden.frist) || Arbeitstage.plusArbeitstage(a.bestelldatum || new Date(), 5); a.notiz = (a._vorhanden && a._vorhanden.notiz) || ""; a._mit = true; });
       S.fund = erg;
       render();
     } catch (e) {
@@ -285,7 +285,7 @@
           </div>
           <div class="fields">
             <label>Notiz für Thomas<textarea class="f" data-fnotiz="${i}" rows="2" placeholder="z. B. Dübel beilegen, extra gut verpacken">${esc(x.notiz)}</textarea></label>
-            <label>Raus bis<input class="f" type="date" data-ffrist="${i}" value="${esc(x.frist)}"></label>
+            <label title="Vorschlag: 5 Arbeitstage ab Bestelldatum, änderbar">Raus bis (5 Arbeitstage)<input class="f" type="date" data-ffrist="${i}" value="${esc(x.frist)}"></label>
           </div>
         </div>`).join("")}</div>
       <div class="row">
