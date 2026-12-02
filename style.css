@@ -192,3 +192,27 @@ button.small{font-size:.84rem;padding:.3rem .8rem}
 .tk.isnew{border-color:var(--walnut);box-shadow:0 0 0 1px var(--walnut)}
 .tk .tk-act{background:color-mix(in srgb,var(--tint-weak) 35%,var(--bg))}
 .tk .tk-grid{border-top-color:color-mix(in srgb,var(--tint) 25%,var(--line))}
+
+/* Stärker abgesetzte Kacheln (02.12.): kräftigere Töne je Stand */
+:root{
+  --t-neu:#e8cfb2;--t-neu-rand:#b98b5e;
+  --t-arbeit:#f4d98e;--t-arbeit-rand:#c9992f;
+  --t-versandt:#c9e3d2;--t-versandt-rand:#6fa585;
+}
+@media (prefers-color-scheme:dark){:root{
+  --t-neu:#46332a;--t-neu-rand:#9c7452;
+  --t-arbeit:#4a3b12;--t-arbeit-rand:#a8832c;
+  --t-versandt:#1f3d2d;--t-versandt-rand:#4f8a69}}
+.s-neu{--tb:var(--t-neu);--tr:var(--t-neu-rand)}
+.s-arbeit{--tb:var(--t-arbeit);--tr:var(--t-arbeit-rand)}
+.s-versandt{--tb:var(--t-versandt);--tr:var(--t-versandt-rand)}
+.tk.s-neu,.tk.s-arbeit,.tk.s-versandt,.stat.s-neu,.stat.s-arbeit,.stat.s-versandt,.card.s-versandt{
+  background:var(--tb);border:1.5px solid var(--tr);box-shadow:0 2px 6px rgba(60,40,20,.10)}
+.tk.s-neu:hover,.tk.s-arbeit:hover,.tk.s-versandt:hover{border-color:var(--ink)}
+.tk .tk-sum:hover{background:rgba(255,255,255,.28)}
+.tk .tk-act{background:rgba(255,255,255,.45);border-color:var(--tr)}
+.tk .tk-grid{border-top:1px solid var(--tr)}
+.tk.isnew{border:2.5px solid var(--walnut);box-shadow:0 0 0 2px color-mix(in srgb,var(--walnut) 25%,transparent),0 2px 8px rgba(60,40,20,.15)}
+.card.s-versandt .tz{border-bottom-color:var(--tr)}
+.card.s-versandt button.small{background:rgba(255,255,255,.55)}
+@media (prefers-color-scheme:dark){.tk .tk-sum:hover{background:rgba(255,255,255,.07)}.tk .tk-act{background:rgba(0,0,0,.2)}.card.s-versandt button.small{background:rgba(0,0,0,.2)}}

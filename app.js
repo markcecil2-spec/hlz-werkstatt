@@ -358,7 +358,7 @@
           <button class="btn-main" data-druck="etikett" ${nE ? "" : "disabled"}>${ic("tag")} Etiketten drucken (${nE})</button>
         </div></div>` : ""}
       <div class="tliste">${offen.map(tKarte).join("") || `<div class="card muted">Gerade nichts zu tun.</div>`}</div>
-      ${raus.length ? `<div class="tsec">Verschickt (letzte 14 Tage)</div><div class="card"><div class="list">${raus.map(tZeile).join("")}</div></div>` : ""}
+      ${raus.length ? `<div class="tsec">Verschickt (letzte 14 Tage)</div><div class="card s-versandt"><div class="list">${raus.map(tZeile).join("")}</div></div>` : ""}
     </div>`;
   }
   function tKarte(o) {
