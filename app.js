@@ -228,7 +228,7 @@
         </div>
       </div>`;
     }
-    return `<div class="li"><button class="lsum" data-auf="${o.id}" aria-expanded="${auf}">
+    return `<div class="li s-${o.status}"><button class="lsum" data-auf="${o.id}" aria-expanded="${auf}">
       <span class="t"><span class="mono muted">${esc(o.referenz)}</span> ${esc(titel(o))}</span>${pill(o.status)}
       <span class="s">${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · ${o.frist ? `<span style="${spaet ? "color:var(--bad);font-weight:600" : ""}">raus bis ${fmtD(o.frist)}</span> · ` : ""}${esc(info)}${o.nachricht ? " · <b style='color:var(--walnut)'>Kundenwunsch</b>" : ""}${!fuerThomas(o) ? " · <b style='color:var(--warn)'>nicht für Thomas</b>" : ""}${fehlt.length ? ` · <b style="color:var(--bad)">${fehlt.join(" + ")} fehlt</b>` : ""}</span>
     </button>${det}</div>`;

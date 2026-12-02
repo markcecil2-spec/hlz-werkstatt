@@ -221,3 +221,16 @@ button.small{font-size:.84rem;padding:.3rem .8rem}
 .toast.act{pointer-events:auto}
 .toast-btn{margin-left:.5rem;background:var(--bg);color:var(--ink);border:0;border-radius:999px;padding:.25rem .8rem;font-weight:700}
 .toast-btn:hover{filter:brightness(.95)}
+
+/* Marks Übersicht: Auftragszeilen als abgesetzte Kacheln nach Stand (wie bei Thomas) */
+:root{--t-entwurf:#e4ded0;--t-entwurf-rand:#aaa089}
+@media (prefers-color-scheme:dark){:root{--t-entwurf:#34322b;--t-entwurf-rand:#6a6555}}
+.s-entwurf{--tb:var(--t-entwurf);--tr:var(--t-entwurf-rand)}
+.list:has(> .li){gap:10px}
+.li{border:1.5px solid var(--tr);border-radius:14px;background:var(--tb);box-shadow:0 2px 6px rgba(60,40,20,.10);overflow:hidden}
+.li:last-child{border:1.5px solid var(--tr)}
+.li.s-entwurf{border-style:dashed}
+.li .lsum{padding:.85rem 1rem}
+.li .lsum:hover{background:rgba(255,255,255,.28)}
+.li .ldet{padding:.4rem 1rem 1rem;border-top:1px solid var(--tr)}
+@media (prefers-color-scheme:dark){.li .lsum:hover{background:rgba(255,255,255,.07)}}
