@@ -44,7 +44,20 @@
     const kurz = (erst.nr || erst.text.split(/[,|–-]/)[0]).trim();
     return menge(erst) + kurz + (art.length > 1 ? ` + ${art.length - 1} weitere` : "");
   };
-  function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 3800); }
+  function toast(t, undo) {
+    const el = $("#toast");
+    el.textContent = t;
+    if (undo) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "toast-btn"; b.textContent = undo.label;
+      b.onclick = () => { el.classList.remove("on", "act"); undo.fn(); };
+      el.append(" ", b);
+    }
+    el.classList.toggle("act", !!undo);
+    el.classList.add("on");
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => el.classList.remove("on", "act"), undo ? 15000 : 3800);
+  }
 
   // ---------- Zugang aus dem Link (#m=… für Mark, #t=… für Thomas) ----------
   const hash = new URLSearchParams(location.hash.slice(1));
@@ -432,8 +445,8 @@
     if (S.rolle === "mark") renderMark();
     else if (S.rolle === "thomas") renderThomas();
   }
-  async function aktion(fn, args, okText) {
-    try { const r = await rpc(fn, args); if (okText) toast(okText); await laden(true); return r; }
+  async function aktion(fn, args, okText, undo) {
+    try { const r = await rpc(fn, args); if (okText) toast(okText, undo); await laden(true); return r; }
     catch (e) { toast(fehlerText(e)); }
   }
 
@@ -468,7 +481,7 @@
       await aktion("werkstatt_status", { p_auftrag: +d.id, p_status: d.st }, d.st === "neu" ? "„In Arbeit“ zurückgenommen" : "Danke! Mark sieht: In Arbeit");
       return;
     }
-    if (d.ja) { S.confirm = null; S.offen = null; await aktion("werkstatt_status", { p_auftrag: +d.ja, p_status: "versandt" }, "Danke! Mark sieht: Verschickt"); return; }
+    if (d.ja) { S.confirm = null; S.offen = null; const id = +d.ja; await aktion("werkstatt_status", { p_auftrag: id, p_status: "versandt" }, "Danke! Mark sieht: Verschickt.", { label: "Rückgängig", fn: () => aktion("werkstatt_status", { p_auftrag: id, p_status: "arbeit" }, "Zurück in „In Arbeit“") }); return; }
     if (d.nein) { S.confirm = null; render(); return; }
     if (d.aendern) {
       const id = +d.aendern;

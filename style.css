@@ -216,3 +216,8 @@ button.small{font-size:.84rem;padding:.3rem .8rem}
 .card.s-versandt .tz{border-bottom-color:var(--tr)}
 .card.s-versandt button.small{background:rgba(255,255,255,.55)}
 @media (prefers-color-scheme:dark){.tk .tk-sum:hover{background:rgba(255,255,255,.07)}.tk .tk-act{background:rgba(0,0,0,.2)}.card.s-versandt button.small{background:rgba(0,0,0,.2)}}
+
+/* Meldung mit Rückgängig-Knopf */
+.toast.act{pointer-events:auto}
+.toast-btn{margin-left:.5rem;background:var(--bg);color:var(--ink);border:0;border-radius:999px;padding:.25rem .8rem;font-weight:700}
+.toast-btn:hover{filter:brightness(.95)}
