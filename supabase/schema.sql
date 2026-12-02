@@ -112,8 +112,9 @@ begin
   if a.id is null then raise exception 'nicht_gefunden'; end if;
   if r = 'thomas' then
     if a.status = 'entwurf' then raise exception 'nicht_gefunden'; end if;
-    if p_status not in ('arbeit','versandt') then raise exception 'nicht_erlaubt'; end if;
-    if p_status = 'arbeit' and a.status = 'versandt' then raise exception 'nicht_erlaubt'; end if;
+    -- Thomas darf vor- und zurückstellen (Vertippen!): neu <-> arbeit <-> versandt, aber nie auf Entwurf
+    if p_status not in ('neu','arbeit','versandt') then raise exception 'nicht_erlaubt'; end if;
+    if p_status = 'neu' and a.status <> 'arbeit' then raise exception 'nicht_erlaubt'; end if;
   elsif p_status not in ('entwurf','neu','arbeit','versandt') then
     raise exception 'nicht_erlaubt';
   end if;

@@ -17,6 +17,7 @@
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
     x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    back: '<path d="M9 7 4 12l5 5M4 12h11a5 5 0 0 1 0 10h-3"/>',
     chat: '<path d="M4 5h16v11H9l-5 4z"/>',
   };
   const ic = (n, c = "ic") => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
@@ -389,7 +390,7 @@
           ${conf
             ? `<div class="confirm"><b>Paket ist wirklich raus?</b><div class="row"><button class="btn-main" data-ja="${o.id}">Ja, verschickt</button><button data-nein="1">Nein</button></div></div>`
             : `<div class="sbtns">
-                <button data-st="arbeit" data-id="${o.id}" aria-pressed="${o.status === "arbeit"}">${ic("hammer")}In Arbeit</button>
+                <button data-st="${o.status === "arbeit" ? "neu" : "arbeit"}" data-id="${o.id}" aria-pressed="${o.status === "arbeit"}" title="${o.status === "arbeit" ? "Nochmal drücken nimmt „In Arbeit“ zurück" : "Auftrag angefangen"}">${ic("hammer")}In Arbeit${o.status === "arbeit" ? " ✓" : ""}</button>
                 <button data-st="versandt" data-id="${o.id}">${ic("truck")}Verschickt</button></div>`}
         </div>
       </div>`;
@@ -397,7 +398,7 @@
   }
   function tZeile(o) {
     return `<div class="tz"><div class="tz-t"><span class="mono muted">${esc(o.referenz)}</span> ${esc(titel(o, thomasArtikel(o)))}<div class="muted small">${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · verschickt ${esc(wann(o.versandt_am))}</div></div>
-      <div class="row"><button class="small" data-pdf="lieferschein" data-id="${o.id}" ${o.hat_lieferschein ? "" : "disabled"}>${ic("doc")} Lieferschein</button><button class="small" data-pdf="etikett" data-id="${o.id}" ${o.hat_etikett ? "" : "disabled"}>${ic("tag")} Etikett</button></div></div>`;
+      <div class="row"><button class="small" data-pdf="lieferschein" data-id="${o.id}" ${o.hat_lieferschein ? "" : "disabled"}>${ic("doc")} Lieferschein</button><button class="small" data-pdf="etikett" data-id="${o.id}" ${o.hat_etikett ? "" : "disabled"}>${ic("tag")} Etikett</button><button class="small" data-zurueck="${o.id}" title="War doch noch nicht verschickt">${ic("back")} Doch nicht verschickt</button></div></div>`;
   }
   // Alle ausgewählten Lieferscheine bzw. Etiketten zu EINEM PDF zusammenfügen und öffnen
   async function druckeAuswahl(art) {
@@ -452,6 +453,7 @@
       render(); return;
     }
     if (d.druck) { druckeAuswahl(d.druck); return; }
+    if (d.zurueck) { await aktion("werkstatt_status", { p_auftrag: +d.zurueck, p_status: "arbeit" }, "Zurück in „In Arbeit“"); return; }
     if (d.auf) {
       const id = +d.auf;
       S.offen = S.offen === id ? null : id; S.confirm = null; S.loeschArmed = null;
@@ -463,7 +465,7 @@
     if (d.pdf) { const ok = await oeffnePdf(+d.id, d.pdf); if (ok) { (S.gedruckt[d.id] = S.gedruckt[d.id] || {})[d.pdf] = true; render(); } return; }
     if (d.st) {
       if (d.st === "versandt") { S.confirm = +d.id; render(); return; }
-      await aktion("werkstatt_status", { p_auftrag: +d.id, p_status: "arbeit" }, "Danke! Mark sieht: In Arbeit");
+      await aktion("werkstatt_status", { p_auftrag: +d.id, p_status: d.st }, d.st === "neu" ? "„In Arbeit“ zurückgenommen" : "Danke! Mark sieht: In Arbeit");
       return;
     }
     if (d.ja) { S.confirm = null; S.offen = null; await aktion("werkstatt_status", { p_auftrag: +d.ja, p_status: "versandt" }, "Danke! Mark sieht: Verschickt"); return; }
