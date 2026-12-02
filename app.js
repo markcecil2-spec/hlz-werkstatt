@@ -323,47 +323,61 @@
       <div class="row"><a class="btn btn-main" id="waLink" href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">${ic("chat")} Per WhatsApp schicken</a><button id="bescheidKopie">Text kopieren</button></div></div>`;
   }
 
-  // ================= THOMAS =================
+  // ================= THOMAS (PC-Ansicht) =================
+  const PRODUKTE = (window.PRODUKTE || []).slice().sort((a, b) => b[0].length - a[0].length);
+  const produktName = (nr) => { const n = String(nr || "").toUpperCase(); const p = PRODUKTE.find(([k]) => n.startsWith(k)); return p ? p[1] : ""; };
+  function artZeile(x) {
+    if (!x.nr) return esc(menge(x)) + esc(String(x.text || "").slice(0, 80));
+    const rest = [produktName(x.nr), x.kurz].filter(Boolean).join(" · ");
+    return `${esc(menge(x))}<b>${esc(x.nr)}</b>${rest ? ` <span class="muted">${esc(rest)}</span>` : ""}`;
+  }
+  S.gemeldet = new Set(); S.neuSess = new Set();
   function renderThomas() {
     const offen = S.liste.filter((o) => o.status === "neu" || o.status === "arbeit");
     const raus = S.liste.filter((o) => o.status === "versandt");
+    for (const o of offen) {
+      if (o.status === "neu" && !o.geoeffnet_am && !S.gemeldet.has(o.id)) {
+        S.gemeldet.add(o.id); S.neuSess.add(o.id);
+        rpc("werkstatt_geoeffnet", { p_auftrag: o.id }).catch(() => {});
+      }
+    }
     main.innerHTML = `
     ${testmodus ? `<div class="hint">${ic("info")}<div><b>Testmodus</b></div></div>` : ""}
-    <div class="phone">
-      <div class="thead"><h1>Hallo Thomas</h1><div class="muted">Antippen, drucken, Stand drücken. Fertig.</div></div>
-      <div class="tsec">Zu tun (${offen.length})</div>
-      ${offen.map(tJob).join("") || `<div class="card muted">Gerade nichts zu tun.</div>`}
-      ${raus.length ? `<div class="tsec">Verschickt (letzte 14 Tage)</div>${raus.map(tJob).join("")}` : ""}
-      <div class="muted small" style="text-align:center;padding-top:8px">Tipp: Diese Seite als Lesezeichen speichern oder „Zum Startbildschirm hinzufügen“.</div>
+    <div class="pc">
+      <div class="row spread"><div><h1 style="font-size:1.7rem">Hallo Thomas</h1><div class="muted">Drucken, dann „In Arbeit“ und „Verschickt“ drücken.</div></div><div class="muted">${offen.length} ${offen.length === 1 ? "Auftrag" : "Aufträge"} offen</div></div>
+      ${offen.map(tKarte).join("") || `<div class="card muted">Gerade nichts zu tun.</div>`}
+      ${raus.length ? `<div class="tsec">Verschickt (letzte 14 Tage)</div><div class="card"><div class="list">${raus.map(tZeile).join("")}</div></div>` : ""}
     </div>`;
   }
-  function tJob(o) {
-    const auf = S.offen === o.id;
-    const neu = o.status === "neu" && !o.geoeffnet_am;
+  function tKarte(o) {
+    const neu = S.neuSess.has(o.id) && o.status === "neu";
     const pr = S.gedruckt[o.id] || {};
-    let body = "";
-    if (auf) {
-      const conf = S.confirm === o.id;
-      body = `<div class="tbody">
-        ${o.nachricht || o.notiz ? `<div class="extras">${o.nachricht ? `<b>Wunsch vom Kunden</b><p>${esc(o.nachricht)}</p>` : ""}${o.notiz ? `<b style="margin-top:.4rem">Von Mark</b><p>${esc(o.notiz)}</p>` : ""}</div>` : ""}
-        <ul class="artl" style="font-size:1rem">${(o.artikel || []).map((x) => `<li>${esc(menge(x))}<b>${esc(x.nr)}</b> ${esc(x.text)}</li>`).join("")}</ul>
-        <dl class="kv"><dt>Raus bis</dt><dd><b>${fmtD(o.frist)}</b></dd><dt>An</dt><dd>${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""}</dd><dt>Versand</dt><dd>${esc(o.versandart || "–")}</dd></dl>
-        <div class="tsec">Drucken</div>
-        <button class="bigbtn ${pr.lieferschein ? "done" : ""}" data-pdf="lieferschein" data-id="${o.id}" ${o.hat_lieferschein ? "" : "disabled"}>${ic("print")}<span>Lieferschein<small>normaler Drucker · A4${pr.lieferschein ? " · geöffnet ✓" : ""}${o.hat_lieferschein ? "" : " · fehlt noch"}</small></span></button>
-        <button class="bigbtn ${pr.etikett ? "done" : ""}" data-pdf="etikett" data-id="${o.id}" ${o.hat_etikett ? "" : "disabled"}>${ic("tag")}<span>Versandetikett<small>Etikettendrucker${pr.etikett ? " · geöffnet ✓" : ""}${o.hat_etikett ? "" : " · fehlt noch"}</small></span></button>
-        <div class="tsec">Stand</div>
-        ${conf
-          ? `<div class="confirm"><b>Paket ist wirklich raus?</b><div class="row"><button class="btn-main" data-ja="${o.id}">Ja, verschickt</button><button data-nein="1">Nein</button></div></div>`
-          : `<div class="statusbtns">
-              <button data-st="arbeit" data-id="${o.id}" aria-pressed="${o.status === "arbeit"}" ${o.status === "versandt" ? "disabled" : ""}>${ic("hammer")}In Arbeit</button>
-              <button data-st="versandt" data-id="${o.id}" aria-pressed="${o.status === "versandt"}" ${o.status === "versandt" ? "disabled" : ""}>${ic("truck")}Verschickt</button></div>`}
-      </div>`;
-    }
-    return `<div class="tjob ${neu ? "isnew" : ""} ${auf ? "open" : ""}">
-      <button class="tsum" data-auf="${o.id}" aria-expanded="${auf}">
-        <span class="txt"><span class="t">${esc(titel(o))}</span><span class="s">${esc(o.referenz)} · raus bis ${fmtD(o.frist)}${o.nachricht || o.notiz ? ' · <b style="color:var(--walnut)">Wunsch beachten</b>' : ""}</span></span>
-        ${neu ? '<span class="pill p-neu">NEU</span>' : pill(o.status)}${ic("chev", "ic chev")}
-      </button>${body}</div>`;
+    const conf = S.confirm === o.id;
+    const art = (o.artikel || []).filter((x) => x.nr || x.text);
+    return `<section class="tk ${neu ? "isnew" : ""}" aria-label="Auftrag ${esc(o.referenz)}">
+      <div class="tk-head"><h2>${esc(titel(o))}</h2><span class="muted mono">${esc(o.referenz)}</span>${neu ? '<span class="pill p-neu">NEU</span>' : pill(o.status)}</div>
+      <div class="tk-grid">
+        <div class="tk-info">
+          ${o.nachricht || o.notiz ? `<div class="extras">${o.nachricht ? `<b>Wunsch vom Kunden</b><p>${esc(o.nachricht)}</p>` : ""}${o.notiz ? `<b style="margin-top:.4rem">Von Mark</b><p>${esc(o.notiz)}</p>` : ""}</div>` : ""}
+          <ul class="tart">${art.map((x) => `<li>${artZeile(x)}</li>`).join("")}</ul>
+          <dl class="kv"><dt>Raus bis</dt><dd><b>${fmtD(o.frist)}</b></dd><dt>An</dt><dd>${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""}</dd><dt>Versand</dt><dd>${esc(o.versandart || "–")}</dd></dl>
+        </div>
+        <div class="tk-act">
+          <div class="tsec" style="padding:0">Drucken</div>
+          <button class="pbtn ${pr.lieferschein ? "done" : ""}" data-pdf="lieferschein" data-id="${o.id}" ${o.hat_lieferschein ? "" : "disabled"}>${ic("print")}<span>Lieferschein<small>A4${pr.lieferschein ? " · geöffnet ✓" : ""}${o.hat_lieferschein ? "" : " · fehlt noch"}</small></span></button>
+          <button class="pbtn ${pr.etikett ? "done" : ""}" data-pdf="etikett" data-id="${o.id}" ${o.hat_etikett ? "" : "disabled"}>${ic("tag")}<span>Versandetikett<small>Etikettendrucker${pr.etikett ? " · geöffnet ✓" : ""}${o.hat_etikett ? "" : " · fehlt noch"}</small></span></button>
+          <div class="tsec" style="padding:8px 0 0">Stand</div>
+          ${conf
+            ? `<div class="confirm"><b>Paket ist wirklich raus?</b><div class="row"><button class="btn-main" data-ja="${o.id}">Ja, verschickt</button><button data-nein="1">Nein</button></div></div>`
+            : `<div class="sbtns">
+                <button data-st="arbeit" data-id="${o.id}" aria-pressed="${o.status === "arbeit"}">${ic("hammer")}In Arbeit</button>
+                <button data-st="versandt" data-id="${o.id}">${ic("truck")}Verschickt</button></div>`}
+        </div>
+      </div></section>`;
+  }
+  function tZeile(o) {
+    return `<div class="tz"><div class="tz-t"><span class="mono muted">${esc(o.referenz)}</span> ${esc(titel(o))}<div class="muted small">${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · verschickt ${esc(wann(o.versandt_am))}</div></div>
+      <div class="row"><button class="small" data-pdf="lieferschein" data-id="${o.id}" ${o.hat_lieferschein ? "" : "disabled"}>${ic("doc")} Lieferschein</button><button class="small" data-pdf="etikett" data-id="${o.id}" ${o.hat_etikett ? "" : "disabled"}>${ic("tag")} Etikett</button></div></div>`;
   }
 
   // ================= Ablauf =================
