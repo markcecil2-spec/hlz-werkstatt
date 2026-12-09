@@ -208,7 +208,8 @@
       const armed = S.loeschArmed === o.id;
       det = `<div class="ldet">
         ${o.nachricht || o.notiz ? `<div class="extras">${o.nachricht ? `<b>Nachricht vom Kunden</b><p>${esc(o.nachricht)}</p>` : ""}${o.notiz ? `<b style="margin-top:.4rem">Deine Notiz für Thomas</b><p>${esc(o.notiz)}</p>` : ""}</div>` : ""}
-        <ul class="artl">${(o.artikel || []).map((x) => `<li>${esc(menge(x))}<b>${esc(x.nr)}</b> ${esc(x.text)}</li>`).join("")}</ul>
+        <ul class="artl">${(fuerThomas(o) ? thomasArtikel(o) : (o.artikel || [])).map((x) => `<li>${esc(menge(x))}<b>${esc(x.nr)}</b> ${esc(x.text)}</li>`).join("")}</ul>
+        ${fuerThomas(o) && (o.artikel || []).length > thomasArtikel(o).length ? `<div class="muted small">+ ${(o.artikel || []).length - thomasArtikel(o).length} weitere${(o.artikel || []).length - thomasArtikel(o).length > 1 ? "" : "r"} Artikel machst du selbst: ${esc((o.artikel || []).filter((x) => !istThomas(x)).map((x) => x.nr || x.text.slice(0, 30)).join(", "))}</div>` : ""}
         <dl class="kv"><dt>Kunde</dt><dd>${esc(String(o.adresse || o.kunde || "").replace(/\n/g, ", "))}</dd>
           <dt>Bestellung</dt><dd>${esc(o.referenz)} · ${esc(o.kanal || "")}${o.bestelldatum ? " · " + fmtD(o.bestelldatum) : ""}</dd>
           ${o.sendungsnr ? `<dt>Sendung</dt><dd>${esc(o.versandart || "")} · <a href="${trackingUrl(o.sendungsnr)}" target="_blank" rel="noopener">${esc(o.sendungsnr)}</a></dd>` : ""}</dl>
@@ -229,7 +230,7 @@
       </div>`;
     }
     return `<div class="li s-${o.status}"><button class="lsum" data-auf="${o.id}" aria-expanded="${auf}">
-      <span class="t"><span class="mono muted">${esc(o.referenz)}</span> ${esc(titel(o))}</span>${pill(o.status)}
+      <span class="t"><span class="mono muted">${esc(o.referenz)}</span> ${esc(titel(o, fuerThomas(o) ? thomasArtikel(o) : null))}</span>${pill(o.status)}
       <span class="s">${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · ${o.frist ? `<span style="${spaet ? "color:var(--bad);font-weight:600" : ""}">raus bis ${fmtD(o.frist)}</span> · ` : ""}${esc(info)}${o.nachricht ? " · <b style='color:var(--walnut)'>Kundenwunsch</b>" : ""}${!fuerThomas(o) ? " · <b style='color:var(--warn)'>nicht für Thomas</b>" : ""}${fehlt.length ? ` · <b style="color:var(--bad)">${fehlt.join(" + ")} fehlt</b>` : ""}</span>
     </button>${det}</div>`;
   }
@@ -276,7 +277,7 @@
         <div class="fa ${!x._et || !x.referenz ? "warn" : ""}">
           <div class="fa-head"><b>${esc(titel(x))}</b><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-mit="${i}" ${x._mit ? "checked" : ""}> übernehmen</label></div>
           <div class="muted small">${esc(x.referenz || "Referenz fehlt")} · ${esc(x.kanal || "")} · ${esc(x.kunde || "")}${ort(x) ? ", " + esc(ort(x)) : ""}</div>
-          <ul class="artl">${x.artikel.map((y) => `<li>${esc(menge(y))}<b>${esc(y.nr)}</b> ${esc(y.text)}</li>`).join("")}</ul>
+          <ul class="artl">${x.artikel.map((y) => `<li${istThomas(y) ? "" : " class=\"muted\""}>${esc(menge(y))}<b>${esc(y.nr)}</b> ${esc(y.text)}${istThomas(y) ? "" : " <i>(macht Mark)</i>"}</li>`).join("")}</ul>
           ${x.nachricht ? `<div class="extras"><b>Nachricht vom Kunden</b><p>${esc(x.nachricht)}</p></div>` : ""}
           <div class="chips">
             <span class="chip ok">${ic("check")} Lieferschein${x._ls.length > 1 ? ` (${x._ls.length} Seiten)` : ""}</span>
