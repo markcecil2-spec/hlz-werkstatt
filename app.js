@@ -102,7 +102,7 @@
       if (fn === "werkstatt_wer") return r;
       if (!r) throw new Error("kein_zugang");
       let L = this.load();
-      const mit = (x) => ({ ...x, hat_lieferschein: this.docs.has(x.id + ":lieferschein"), hat_etikett: this.docs.has(x.id + ":etikett") });
+      const mit = (x) => ({ ...x, hat_lieferschein: this.docs.has(x.id + ":lieferschein"), hat_etikett: this.docs.has(x.id + ":etikett"), fotos: ["foto1", "foto2", "foto3", "foto4"].filter((k) => this.docs.has(x.id + ":" + k)) });
       const jetzt = new Date().toISOString();
       if (fn === "werkstatt_liste") return (r === "mark" ? L : L.filter((x) => x.status !== "entwurf")).map(mit);
       if (fn === "werkstatt_speichern") {
@@ -129,7 +129,7 @@
   };
 
   // ---------- Zustand ----------
-  const S = { rolle: null, liste: [], filter: "offen", offen: null, confirm: null, gedruckt: {}, fund: null, arbeitet: false, entwurf: {}, loeschArmed: null, zuletzt: null };
+  const S = { rolle: null, liste: [], filter: "offen", offen: null, confirm: null, gedruckt: {}, fund: null, arbeitet: false, entwurf: {}, loeschArmed: null, zuletzt: null, nach: null, foto: {} };
   const byId = (id) => S.liste.find((x) => x.id === id);
 
   async function laden(still) {
@@ -184,6 +184,7 @@
       ${S.fund ? fundHtml() : `<label class="drop" id="drop">${ic("up")}<b>PDFs hier reinziehen oder antippen</b><span>Die App ordnet Lieferschein und Etikett über die Bestellnummer zu.</span><input type="file" id="datei" accept="application/pdf,.pdf" multiple aria-label="PDFs auswählen"></label>`}
       <div id="fortschritt" class="muted small" aria-live="polite"></div>
     </div>
+    ${S.nach ? nachFormHtml() : `<div class="card"><div class="row spread"><div><h2>Beschwerde / Nachlieferung</h2><div class="muted small">Etwas fehlt oder kam kaputt an? Thomas liefert nach.</div></div><button class="btn-main" data-nach-neu="1">${ic("back")} Nachlieferung anlegen</button></div></div>`}
     ${entwuerfe.length ? `<div class="card"><div class="row spread"><h2>Entwürfe – Thomas sieht sie noch nicht</h2><button class="btn-main" data-freigabe-alle="1">${ic("check")} Alle an Thomas geben</button></div><div class="list">${entwuerfe.map(liMark).join("")}</div></div>` : ""}
     ${S.nachFreigabe ? bescheidHtml() : ""}
     <div class="card">
@@ -196,7 +197,8 @@
 
   function liMark(o) {
     const auf = S.offen === o.id;
-    const fehlt = [!o.hat_lieferschein && "Lieferschein", !o.hat_etikett && "Etikett"].filter(Boolean);
+    const nach = istNach(o);
+    const fehlt = [!nach && !o.hat_lieferschein && "Lieferschein", !o.hat_etikett && "Etikett"].filter(Boolean);
     const info =
       o.status === "entwurf" ? "noch nicht freigegeben"
       : o.status === "neu" ? (o.geoeffnet_am ? "Thomas hat es angesehen " + wann(o.geoeffnet_am) : "an Thomas " + wann(o.freigegeben_am) + " · noch nicht geöffnet")
@@ -208,17 +210,19 @@
       const armed = S.loeschArmed === o.id;
       det = `<div class="ldet">
         ${o.nachricht || o.notiz ? `<div class="extras">${o.nachricht ? `<b>Nachricht vom Kunden</b><p>${esc(o.nachricht)}</p>` : ""}${o.notiz ? `<b style="margin-top:.4rem">Deine Notiz für Thomas</b><p>${esc(o.notiz)}</p>` : ""}</div>` : ""}
+        ${fotoHtml(o)}
         <ul class="artl">${(fuerThomas(o) ? thomasArtikel(o) : (o.artikel || [])).map((x) => `<li>${esc(menge(x))}<b>${esc(x.nr)}</b> ${esc(x.text)}</li>`).join("")}</ul>
         ${fuerThomas(o) && (o.artikel || []).length > thomasArtikel(o).length ? `<div class="muted small">+ ${(o.artikel || []).length - thomasArtikel(o).length} weitere${(o.artikel || []).length - thomasArtikel(o).length > 1 ? "" : "r"} Artikel machst du selbst: ${esc((o.artikel || []).filter((x) => !istThomas(x)).map((x) => x.nr || x.text.slice(0, 30)).join(", "))}</div>` : ""}
         <dl class="kv"><dt>Kunde</dt><dd>${esc(String(o.adresse || o.kunde || "").replace(/\n/g, ", "))}</dd>
-          <dt>Bestellung</dt><dd>${esc(o.referenz)} · ${esc(o.kanal || "")}${o.bestelldatum ? " · " + fmtD(o.bestelldatum) : ""}</dd>
+          <dt>${nach ? "Zur Bestellung" : "Bestellung"}</dt><dd>${nach ? esc(o.bezug || "") + " · " + esc(o.grund || "") : esc(o.referenz) + " · " + esc(o.kanal || "") + (o.bestelldatum ? " · " + fmtD(o.bestelldatum) : "")}</dd>
           ${o.sendungsnr ? `<dt>Sendung</dt><dd>${esc(o.versandart || "")} · <a href="${trackingUrl(o.sendungsnr)}" target="_blank" rel="noopener">${esc(o.sendungsnr)}</a></dd>` : ""}</dl>
         <div class="row">
-          <button data-pdf="lieferschein" data-id="${o.id}" ${o.hat_lieferschein ? "" : "disabled"}>${ic("doc")} Lieferschein</button>
+          ${nach ? "" : `<button data-pdf="lieferschein" data-id="${o.id}" ${o.hat_lieferschein ? "" : "disabled"}>${ic("doc")} Lieferschein</button>`}
           <button data-pdf="etikett" data-id="${o.id}" ${o.hat_etikett ? "" : "disabled"}>${ic("tag")} Etikett</button>
+          ${nach ? `<label class="btn small" title="Etikett aus Billbee nachreichen">${ic("up")} ${o.hat_etikett ? "Etikett ersetzen" : "Etikett hinzufügen"}<input type="file" accept="application/pdf,.pdf" data-etikett-nach="${o.id}" hidden></label>` : ""}
         </div>
         <div class="fields">
-          <label>Notiz für Thomas<textarea class="f" id="notiz-${o.id}" rows="2" placeholder="z. B. Dübel beilegen">${esc(o.notiz || "")}</textarea></label>
+          <label>${nach ? "Was Thomas nachliefern soll" : "Notiz für Thomas"}<textarea class="f" id="notiz-${o.id}" rows="2" placeholder="z. B. Dübel beilegen">${esc(o.notiz || "")}</textarea></label>
           <label>Raus bis<input class="f" type="date" id="frist-${o.id}" value="${esc(o.frist || "")}"></label>
         </div>
         <div class="row">
@@ -229,9 +233,9 @@
         </div>
       </div>`;
     }
-    return `<div class="li s-${o.status}"><button class="lsum" data-auf="${o.id}" aria-expanded="${auf}">
-      <span class="t"><span class="mono muted">${esc(o.referenz)}</span> ${esc(titel(o, fuerThomas(o) ? thomasArtikel(o) : null))}</span>${pill(o.status)}
-      <span class="s">${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · ${o.frist ? `<span style="${spaet ? "color:var(--bad);font-weight:600" : ""}">raus bis ${fmtD(o.frist)}</span> · ` : ""}${esc(info)}${o.nachricht ? " · <b style='color:var(--walnut)'>Kundenwunsch</b>" : ""}${!fuerThomas(o) ? " · <b style='color:var(--warn)'>nicht für Thomas</b>" : ""}${fehlt.length ? ` · <b style="color:var(--bad)">${fehlt.join(" + ")} fehlt</b>` : ""}</span>
+    return `<div class="li s-${o.status}${nach ? " nach" : ""}"><button class="lsum" data-auf="${o.id}" aria-expanded="${auf}">
+      <span class="t">${nach ? `<span class="nachtag">NACHLIEFERUNG</span> <span class="mono muted">${esc(o.bezug || o.referenz)}</span> ${esc(o.grund || "")}` : `<span class="mono muted">${esc(o.referenz)}</span> ${esc(titel(o, fuerThomas(o) ? thomasArtikel(o) : null))}`}</span>${pill(o.status)}
+      <span class="s">${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · ${o.frist ? `<span style="${spaet ? "color:var(--bad);font-weight:600" : ""}">raus bis ${fmtD(o.frist)}</span> · ` : ""}${esc(info)}${o.nachricht && !nach ? " · <b style='color:var(--walnut)'>Kundenwunsch</b>" : ""}${!fuerThomas(o) ? " · <b style='color:var(--warn)'>nicht für Thomas</b>" : ""}${fehlt.length ? ` · <b style="color:var(--bad)">${fehlt.join(" + ")} fehlt</b>` : ""}</span>
     </button>${det}</div>`;
   }
   function trackingUrl(nr) {
@@ -322,7 +326,7 @@
         neueRefs.push(titel(x));
       }
       S.fund = null;
-      if (freigeben) S.nachFreigabe = neueRefs;
+      if (freigeben) { S.nachFreigabe = neueRefs; mailAnThomas(neueRefs); }
       toast(freigeben ? (auswahl.length > 1 ? `${auswahl.length} Aufträge stehen jetzt bei Thomas.` : "Der Auftrag steht jetzt bei Thomas.") : "Als Entwurf gespeichert.");
     } catch (e) {
       toast(fehlerText(e));
@@ -331,11 +335,133 @@
       await laden();
     }
   }
+  // E-Mail an Thomas über ein kleines Google-Skript (MAIL_URL in config.js). Empfänger steht nur im Skript.
+  async function mailAnThomas(items) {
+    const url = (window.WERKSTATT_CONFIG || {}).MAIL_URL;
+    if (!url) { S.mail = null; return; }
+    S.mail = "sende"; render();
+    try {
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ items }) });
+      const j = await r.json();
+      S.mail = j && j.ok ? "ok" : "fehler";
+    } catch (e) {
+      // Antwort evtl. wegen Browser-Sperre nicht lesbar – Mail kann trotzdem raus sein
+      S.mail = "unklar";
+    }
+    render();
+  }
+  function mailZeile() {
+    const m = {
+      sende: ["", "E-Mail an Thomas wird verschickt …"],
+      ok: ["ok", "E-Mail an Thomas ist raus ✓"],
+      unklar: ["", "E-Mail ausgelöst – Bestätigung nicht lesbar, schau kurz im Gmail unter „Gesendet“."],
+      fehler: ["warn", "E-Mail an Thomas ging nicht raus – bitte unten per WhatsApp schicken."],
+    }[S.mail];
+    return m ? `<p class="mail-status ${m[0]}">${m[1]}</p>` : "";
+  }
   function bescheidHtml() {
     const text = `Hallo Thomas, ${S.nachFreigabe.length === 1 ? "ein neuer Auftrag ist" : S.nachFreigabe.length + " neue Aufträge sind"} in deiner Liste:\n${S.nachFreigabe.map((t) => "• " + t).join("\n")}\n\nAlles zum Drucken findest du dort. Danke!`;
     return `<div class="card" style="border-color:var(--accent)"><div class="row spread"><h2>Thomas Bescheid geben</h2><button data-bescheid-zu="1" aria-label="Schließen">${ic("x")}</button></div>
+      ${mailZeile()}
       <textarea class="f" id="bescheidText" rows="5">${esc(text)}</textarea>
       <div class="row"><a class="btn btn-main" id="waLink" href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">${ic("chat")} Per WhatsApp schicken</a><button id="bescheidKopie">Text kopieren</button></div></div>`;
+  }
+
+  // ================= NACHLIEFERUNG / BESCHWERDE =================
+  const GRUENDE = ["Teil fehlt", "Beschädigt / kaputt", "Falsch geliefert", "Sonstiges"];
+  const nachOrig = () => { const b = (S.nach && S.nach.bezug || "").trim(); return b ? S.liste.find((o) => o.art !== "nachlieferung" && o.referenz === b) : null; };
+  const dateiB64 = (f) => new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = fail; r.readAsDataURL(f); });
+  async function bildKlein(f) { // Foto auf max. 1280 px verkleinern (JPEG), damit es klein bleibt
+    const bmp = await createImageBitmap(f);
+    const s = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.82).split(",")[1];
+  }
+  async function nachFotosLesen(files) {
+    if (!S.nach) return;
+    for (const f of files) {
+      if (S.nach.fotos.length >= 4) { toast("Mehr als 4 Fotos sind nicht nötig."); break; }
+      try { S.nach.fotos.push({ name: f.name, b64: await bildKlein(f) }); } catch (_) { toast("Das Bild „" + f.name + "“ konnte nicht gelesen werden."); }
+    }
+    render();
+  }
+  async function nachEtikettLesen(f) {
+    if (!f || !S.nach) return;
+    S.nach.etikett = { name: f.name, b64: await dateiB64(f) };
+    render();
+  }
+  async function etikettNachreichen(id, f) {
+    if (!f) return;
+    try { await rpc("werkstatt_dokument_speichern", { p_auftrag: id, p_art: "etikett", p_dateiname: f.name, p_b64: await dateiB64(f) }); toast("Etikett gespeichert."); await laden(true); }
+    catch (e) { toast(fehlerText(e)); }
+  }
+  function nachFormHtml() {
+    const n = S.nach, orig = nachOrig();
+    const refs = S.liste.filter((o) => !istNach(o));
+    const sperre = n.arbeitet ? "disabled" : "";
+    return `<div class="card" style="border-color:var(--bad)">
+      <div class="row spread"><h2>Nachlieferung für Thomas</h2><button data-nach-zu="1" aria-label="Abbrechen" ${sperre}>${ic("x")}</button></div>
+      <div class="fields">
+        <label>Zu welcher Bestellung?<input class="f" data-n="bezug" list="nachRefs" value="${esc(n.bezug)}" placeholder="z. B. #1947" autocomplete="off"></label>
+        <label>Was ist los?<select class="f" data-n="grund">${GRUENDE.map((g) => `<option ${n.grund === g ? "selected" : ""}>${esc(g)}</option>`).join("")}</select></label>
+      </div>
+      <datalist id="nachRefs">${refs.map((o) => `<option value="${esc(o.referenz)}">${esc(o.kunde || "")}</option>`).join("")}</datalist>
+      ${orig ? `<div class="muted small">Gefunden: <b>${esc(orig.kunde || "")}</b>${ort(orig) ? ", " + esc(ort(orig)) : ""} · ${esc(titel(orig, thomasArtikel(orig).length ? thomasArtikel(orig) : null))}</div>`
+        : n.bezug.trim() ? `<label>Kunde (Bestellung nicht in der App)<input class="f" data-n="kunde" value="${esc(n.kunde)}" placeholder="Name, Ort"></label>` : ""}
+      <label>Was soll Thomas nachliefern?<textarea class="f" data-n="anweisung" rows="3" placeholder="z. B. Befestigungsmaterial für Position 2 und 2 neue Halter (verbogen, siehe Foto)">${esc(n.anweisung)}</textarea></label>
+      <label>Kundennachricht (am besten komplett aus der Mail einfügen, damit Thomas alles nachvollziehen kann)<textarea class="f" data-n="beschwerde" rows="7" placeholder="Text aus der Kundenmail oder Etsy-Nachricht hier einfügen">${esc(n.beschwerde)}</textarea></label>
+      <div class="nfotos">
+        ${n.fotos.map((f, i) => `<span class="nfoto"><img src="data:image/jpeg;base64,${f.b64}" alt="Foto ${i + 1}"><button data-nfoto-weg="${i}" aria-label="Foto entfernen">${ic("x")}</button></span>`).join("")}
+        ${n.fotos.length < 4 ? `<label class="drop nfoto-add">${ic("up")}<b>Fotos vom Kunden</b><span>antippen oder reinziehen</span><input type="file" id="nachFotos" accept="image/*" multiple aria-label="Fotos auswählen"></label>` : ""}
+      </div>
+      ${n.etikett
+        ? `<div class="chips"><span class="chip ok">${ic("check")} Etikett: ${esc(n.etikett.name)}</span><button class="small" data-netikett-weg="1">entfernen</button></div>`
+        : `<label class="drop nfoto-add" style="min-height:0;padding:.8rem">${ic("tag")}<b>Neues Versandetikett aus Billbee (PDF, optional)</b><span>kannst du auch später nachreichen</span><input type="file" id="nachEtikett" accept="application/pdf,.pdf" aria-label="Etikett auswählen"></label>`}
+      <div class="fields"><label>Raus bis (2 Arbeitstage)<input class="f" type="date" data-n="frist" value="${esc(n.frist)}"></label></div>
+      <div class="row"><button class="btn-main" data-nach-go="1" ${sperre}>${ic("check")} An Thomas geben</button><button data-nach-entwurf="1" ${sperre}>Nur speichern</button><button data-nach-zu="1" ${sperre}>Abbrechen</button></div>
+      ${n.arbeitet ? `<div class="muted small">Speichere …</div>` : ""}
+    </div>`;
+  }
+  async function nachSpeichern(freigeben) {
+    const n = S.nach, orig = nachOrig(), bezug = n.bezug.trim();
+    if (!bezug) { toast("Bitte die Bestellnummer eintragen."); return; }
+    if (!n.anweisung.trim()) { toast("Bitte schreiben, was Thomas nachliefern soll."); return; }
+    n.arbeitet = true; render();
+    try {
+      let ref = bezug + " Nachlieferung", k = 1;
+      while (S.liste.some((o) => o.referenz === ref)) ref = bezug + " Nachlieferung " + ++k;
+      const id = await rpc("werkstatt_speichern", { p_daten: {
+        referenz: ref, kanal: "Nachlieferung", art: "nachlieferung", grund: n.grund, bezug,
+        kunde: orig ? orig.kunde : (n.kunde.trim() || null), adresse: orig ? orig.adresse : null,
+        artikel: orig ? thomasArtikel(orig) : [], nachricht: n.beschwerde.trim() || null, notiz: n.anweisung.trim(), frist: n.frist || null,
+      } });
+      for (let i = 0; i < n.fotos.length; i++) await rpc("werkstatt_dokument_speichern", { p_auftrag: id, p_art: "foto" + (i + 1), p_dateiname: `Foto ${i + 1}.jpg`, p_b64: n.fotos[i].b64 });
+      if (n.etikett) await rpc("werkstatt_dokument_speichern", { p_auftrag: id, p_art: "etikett", p_dateiname: n.etikett.name, p_b64: n.etikett.b64 });
+      if (freigeben) await rpc("werkstatt_status", { p_auftrag: id, p_status: "neu" });
+      S.nach = null;
+      if (freigeben) { const t = `NACHLIEFERUNG zu ${bezug}: ${n.grund} – ${n.anweisung.trim().slice(0, 100)}`; S.nachFreigabe = [t]; mailAnThomas([t]); }
+      toast(freigeben ? "Die Nachlieferung steht jetzt bei Thomas." : "Als Entwurf gespeichert.");
+    } catch (e) {
+      n.arbeitet = false; toast(fehlerText(e)); render(); return;
+    }
+    await laden();
+  }
+  function fotoHtml(o) {
+    if (!(o.fotos || []).length) return "";
+    return `<div class="nfotos">${o.fotos.map((k) => { const u = S.foto[o.id + ":" + k]; return u ? `<a class="nfoto" href="${u}" target="_blank" rel="noopener" title="Foto vergrößern"><img src="${u}" alt="Foto vom Kunden"></a>` : `<span class="nfoto muted">lädt …</span>`; }).join("")}</div>`;
+  }
+  async function ladeFotos(o) {
+    let neu = false;
+    for (const k of o.fotos || []) {
+      const key = o.id + ":" + k;
+      if (key in S.foto) continue;
+      S.foto[key] = "";
+      try { S.foto[key] = URL.createObjectURL(new Blob([b64Bytes(await rpc("werkstatt_dokument_holen", { p_auftrag: o.id, p_art: k }))], { type: "image/jpeg" })); neu = true; }
+      catch (_) { delete S.foto[key]; }
+    }
+    if (neu) render();
   }
 
   // ================= THOMAS (PC-Ansicht) =================
@@ -344,7 +470,8 @@
   // Nur Artikel, die Thomas herstellt (siehe produkte.js)
   const istThomas = (x) => !!produktName(x.nr);
   const thomasArtikel = (o) => (o.artikel || []).filter(istThomas);
-  const fuerThomas = (o) => thomasArtikel(o).length > 0;
+  const istNach = (o) => o.art === "nachlieferung";
+  const fuerThomas = (o) => istNach(o) || thomasArtikel(o).length > 0;
   function artZeile(x) {
     if (!x.nr) return esc(menge(x)) + esc(String(x.text || "").slice(0, 80));
     const rest = [produktName(x.nr), x.kurz].filter(Boolean).join(" · ");
@@ -382,23 +509,26 @@
     const conf = S.confirm === o.id;
     const art = thomasArtikel(o);
     const fremd = (o.artikel || []).length - art.length;
-    const wunsch = o.nachricht || o.notiz;
+    const nach = istNach(o);
+    const wunsch = !nach && (o.nachricht || o.notiz);
     const kopf = `<div class="tk-row">
       <input type="checkbox" class="tsel" data-sel="${o.id}" ${S.sel.has(o.id) ? "checked" : ""} aria-label="Auftrag ${esc(o.referenz)} auswählen">
       <button class="tk-sum" data-tauf="${o.id}" aria-expanded="${auf}">
-        <span class="txt"><span class="t">${esc(titel(o, art))}</span><span class="s"><span class="mono">${esc(o.referenz)}</span> · ${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · raus bis <b>${fmtD(o.frist)}</b>${wunsch ? ' · <b style="color:var(--walnut)">Wunsch beachten</b>' : ""}</span></span>
+        <span class="txt"><span class="t">${nach ? `<span class="nachtag">NACHLIEFERUNG</span> ${esc(o.grund || "")}` : esc(titel(o, art))}</span><span class="s"><span class="mono">${esc(nach ? (o.bezug || o.referenz) : o.referenz)}</span>${nach && art.length ? " · " + esc(titel(o, art)) : ""} · ${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · raus bis <b>${fmtD(o.frist)}</b>${wunsch ? ' · <b style="color:var(--walnut)">Wunsch beachten</b>' : ""}</span></span>
         ${neu ? '<span class="pill p-neu">NEU</span>' : pill(o.status)}${ic("chev", "ic chev")}
       </button></div>`;
     const body = !auf ? "" : `<div class="tk-grid">
         <div class="tk-info">
+          ${nach ? `<div class="nachbox"><b>Das musst du nachliefern</b><p style="font-size:1.1rem">${esc(o.notiz || "–")}</p>${o.nachricht ? `<b style="margin-top:.5rem">Nachricht vom Kunden</b><p>${esc(o.nachricht)}</p>` : ""}</div>${fotoHtml(o)}` : ""}
           ${wunsch ? `<div class="extras">${o.nachricht ? `<b>Wunsch vom Kunden</b><p>${esc(o.nachricht)}</p>` : ""}${o.notiz ? `<b style="margin-top:.4rem">Von Mark</b><p>${esc(o.notiz)}</p>` : ""}</div>` : ""}
+          ${nach && art.length ? `<div class="muted small" style="margin-bottom:-6px">Betrifft Bestellung ${esc(o.bezug || "")}:</div>` : ""}
           <ul class="tart">${art.map((x) => `<li>${artZeile(x)}</li>`).join("")}</ul>
           ${fremd > 0 ? `<div class="muted small">+ ${fremd} weiter${fremd > 1 ? "e" : "er"} Artikel macht Mark (nicht herstellen)</div>` : ""}
           <dl class="kv"><dt>Raus bis</dt><dd><b>${fmtD(o.frist)}</b></dd><dt>An</dt><dd>${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""}</dd><dt>Versand</dt><dd>${esc(o.versandart || "–")}</dd></dl>
         </div>
         <div class="tk-act">
           <div class="tsec" style="padding:0">Drucken</div>
-          <button class="pbtn ${pr.lieferschein ? "done" : ""}" data-pdf="lieferschein" data-id="${o.id}" ${o.hat_lieferschein ? "" : "disabled"}>${ic("print")}<span>Lieferschein<small>A4${pr.lieferschein ? " · geöffnet ✓" : ""}${o.hat_lieferschein ? "" : " · fehlt noch"}</small></span></button>
+          ${nach && !o.hat_lieferschein ? "" : `<button class="pbtn ${pr.lieferschein ? "done" : ""}" data-pdf="lieferschein" data-id="${o.id}" ${o.hat_lieferschein ? "" : "disabled"}>${ic("print")}<span>Lieferschein<small>A4${pr.lieferschein ? " · geöffnet ✓" : ""}${o.hat_lieferschein ? "" : " · fehlt noch"}</small></span></button>`}
           <button class="pbtn ${pr.etikett ? "done" : ""}" data-pdf="etikett" data-id="${o.id}" ${o.hat_etikett ? "" : "disabled"}>${ic("tag")}<span>Versandetikett<small>Etikettendrucker${pr.etikett ? " · geöffnet ✓" : ""}${o.hat_etikett ? "" : " · fehlt noch"}</small></span></button>
           <div class="tsec" style="padding:8px 0 0">Stand</div>
           ${conf
@@ -408,11 +538,11 @@
                 <button data-st="versandt" data-id="${o.id}">${ic("truck")}Verschickt</button></div>`}
         </div>
       </div>`;
-    return `<section class="tk s-${o.status} ${neu ? "isnew" : ""} ${auf ? "open" : ""}" aria-label="Auftrag ${esc(o.referenz)}">${kopf}${body}</section>`;
+    return `<section class="tk s-${o.status} ${neu ? "isnew" : ""} ${auf ? "open" : ""} ${nach ? "nach" : ""}" aria-label="Auftrag ${esc(o.referenz)}">${kopf}${body}</section>`;
   }
   function tZeile(o) {
-    return `<div class="tz"><div class="tz-t"><span class="mono muted">${esc(o.referenz)}</span> ${esc(titel(o, thomasArtikel(o)))}<div class="muted small">${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · verschickt ${esc(wann(o.versandt_am))}</div></div>
-      <div class="row"><button class="small" data-pdf="lieferschein" data-id="${o.id}" ${o.hat_lieferschein ? "" : "disabled"}>${ic("doc")} Lieferschein</button><button class="small" data-pdf="etikett" data-id="${o.id}" ${o.hat_etikett ? "" : "disabled"}>${ic("tag")} Etikett</button><button class="small" data-zurueck="${o.id}" title="War doch noch nicht verschickt">${ic("back")} Doch nicht verschickt</button></div></div>`;
+    return `<div class="tz"><div class="tz-t">${istNach(o) ? `<span class="nachtag">NACHLIEFERUNG</span> <span class="mono muted">${esc(o.bezug || o.referenz)}</span> ${esc(o.grund || "")}` : `<span class="mono muted">${esc(o.referenz)}</span> ${esc(titel(o, thomasArtikel(o)))}`}<div class="muted small">${esc(o.kunde || "")}${ort(o) ? ", " + esc(ort(o)) : ""} · verschickt ${esc(wann(o.versandt_am))}</div></div>
+      <div class="row">${istNach(o) ? "" : `<button class="small" data-pdf="lieferschein" data-id="${o.id}" ${o.hat_lieferschein ? "" : "disabled"}>${ic("doc")} Lieferschein</button>`}<button class="small" data-pdf="etikett" data-id="${o.id}" ${o.hat_etikett ? "" : "disabled"}>${ic("tag")} Etikett</button><button class="small" data-zurueck="${o.id}" title="War doch noch nicht verschickt">${ic("back")} Doch nicht verschickt</button></div></div>`;
   }
   // Alle ausgewählten Lieferscheine bzw. Etiketten zu EINEM PDF zusammenfügen und öffnen
   async function druckeAuswahl(art) {
@@ -464,7 +594,9 @@
         const o = byId(id);
         if (o && o.status === "neu" && !o.geoeffnet_am) { o.geoeffnet_am = new Date().toISOString(); rpc("werkstatt_geoeffnet", { p_auftrag: id }).catch(() => {}); }
       }
-      render(); return;
+      render();
+      { const o2 = byId(+d.tauf); if (o2 && (o2.fotos || []).length) ladeFotos(o2); }
+      return;
     }
     if (d.druck) { druckeAuswahl(d.druck); return; }
     if (d.zurueck) { await aktion("werkstatt_status", { p_auftrag: +d.zurueck, p_status: "arbeit" }, "Zurück in „In Arbeit“"); return; }
@@ -473,6 +605,7 @@
       S.offen = S.offen === id ? null : id; S.confirm = null; S.loeschArmed = null;
       render();
       const o = byId(id);
+      if (S.offen === id && o && (o.fotos || []).length) ladeFotos(o);
       if (S.rolle === "thomas" && S.offen === id && o && !o.geoeffnet_am) { o.geoeffnet_am = new Date().toISOString(); rpc("werkstatt_geoeffnet", { p_auftrag: id }).catch(() => {}); }
       return;
     }
@@ -509,6 +642,12 @@
       try { await navigator.clipboard.writeText(ta.value); toast("Text kopiert"); } catch (_) { ta.select(); toast("Text markiert – mit Strg+C kopieren"); }
       return;
     }
+    if (d.nachNeu) { S.nach = { bezug: "", grund: GRUENDE[0], anweisung: "", beschwerde: "", kunde: "", frist: Arbeitstage.plusArbeitstage(new Date(), 2), fotos: [], etikett: null, arbeitet: false }; render(); return; }
+    if (d.nachZu) { S.nach = null; render(); return; }
+    if (d.nfotoWeg !== undefined) { S.nach.fotos.splice(+d.nfotoWeg, 1); render(); return; }
+    if (d.netikettWeg) { S.nach.etikett = null; render(); return; }
+    if (d.nachGo) { nachSpeichern(true); return; }
+    if (d.nachEntwurf) { nachSpeichern(false); return; }
     if (b.id === "fundGo") { fundSpeichern(true); return; }
     if (b.id === "fundEntwurf") { fundSpeichern(false); return; }
     if (b.id === "fundWeg") { S.fund = null; render(); return; }
@@ -517,11 +656,16 @@
     const t = e.target;
     if (t.dataset.sel !== undefined) { const id = +t.dataset.sel; t.checked ? S.sel.add(id) : S.sel.delete(id); render(); return; }
     if (t.id === "selAlle") { const ids = S.liste.filter((o) => (o.status === "neu" || o.status === "arbeit") && fuerThomas(o)).map((o) => o.id); S.sel = t.checked ? new Set(ids) : new Set(); render(); return; }
+    if (t.id === "nachFotos") { nachFotosLesen([...t.files]); return; }
+    if (t.id === "nachEtikett") { nachEtikettLesen(t.files[0]); return; }
+    if (t.dataset.etikettNach) { etikettNachreichen(+t.dataset.etikettNach, t.files[0]); return; }
+    if (t.dataset.n && S.nach) { S.nach[t.dataset.n] = t.value; if (t.dataset.n === "bezug") render(); return; }
     if (t.dataset.mit !== undefined && S.fund) S.fund.auftraege[+t.dataset.mit]._mit = t.checked;
     if (t.dataset.setstatus) aktion("werkstatt_status", { p_auftrag: +t.dataset.setstatus, p_status: t.value }, "Status geändert");
   });
   document.addEventListener("input", (e) => {
     const t = e.target;
+    if (t.dataset.n && S.nach) { S.nach[t.dataset.n] = t.value; return; }
     if (t.id === "bescheidText") { const a = $("#waLink"); if (a) a.href = "https://wa.me/?text=" + encodeURIComponent(t.value); }
   });
 
@@ -534,7 +678,7 @@
     $("#wer").textContent = S.rolle === "mark" ? "Übersicht für Mark" : "Aufträge für Thomas";
     document.title = S.rolle === "mark" ? "Werkstatt – Mark" : "Werkstatt";
     await laden();
-    const darf = () => !document.hidden && !S.fund && !S.arbeitet && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "");
+    const darf = () => !document.hidden && !S.fund && !S.nach && !S.arbeitet && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "");
     setInterval(() => { if (darf()) laden(true); }, 60000);
     document.addEventListener("visibilitychange", () => { if (darf()) laden(true); });
     window.addEventListener("hashchange", () => location.reload());

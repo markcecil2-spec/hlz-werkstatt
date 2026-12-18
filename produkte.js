@@ -8,4 +8,5 @@ window.PRODUKTE = [
   ["ARUH-06", "Bilderleiste"],
   ["BILEI", "Bilderleiste"], // Nummer, unter der die Bilderleiste in Shop und Etsy verkauft wird
   ["KEYBRD-05", "Schlüsselbrett Waldkante"],
+  ["SET-WALD", "Flur-Set Waldkante (Garderobe + Schlüsselbrett)"], // Set aus Shop-Entwurf flur-set-eiche-waldkante, noch nicht veröffentlicht
 ];
