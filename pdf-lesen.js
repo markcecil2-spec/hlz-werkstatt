@@ -128,10 +128,13 @@
       const colX = (n) => (kopf.items.find((i) => i.str === n) || {}).x;
       const nummerX = colX("Nummer"), artikelX = colX("Artikel"), anzahlX = colX("Anzahl");
       ende = zs.find((z) => z.y < kopf.y && (/^Nachrichten\b/.test(z.text) || /^Vielen Dank/.test(z.text)));
-      let akt = null;
+      let akt = null, letzteY = kopf.y;
       for (const z of zs) {
         if (z.y >= kopf.y - 1) continue;
         if (ende && z.y <= ende.y + 1) break;
+        // Große Lücke = Tabelle zu Ende. Sonst rutscht bei zweiseitigen Lieferscheinen die Fußzeile in die letzte Zeile.
+        if (letzteY - z.y > 45) break;
+        letzteY = z.y;
         const pos = z.items.find((i) => i.x < nummerX - 4 && /^\d{1,3}$/.test(i.str));
         if (pos) {
           akt = { nr: "", text: [], zeilen: [], menge: "" };
@@ -150,7 +153,7 @@
     }
     const art = artikel
       .map((a) => ({ nr: clean(a.nr), text: clean(a.text.join(" ")), menge: a.menge || "1", kurz: kurzfassung(clean(a.nr), a.zeilen) }))
-      .filter((a) => a.text && !(/^Discount\b/i.test(a.text) && !a.nr) && !/^(Versand|Shipping)\b/i.test(a.text));
+      .filter((a) => a.text && !(/^(Discount|Rabatt)\b/i.test(a.text) && !a.nr) && !/^(Versand|Shipping)\b/i.test(a.text));
 
     // Kundennachrichten
     const nachrichten = [];

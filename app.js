@@ -323,10 +323,10 @@
           await rpc("werkstatt_dokument_speichern", { p_auftrag: id, p_art: "etikett", p_dateiname: x._et.name, p_b64: et });
         }
         if (freigeben && (!x._vorhanden || x._vorhanden.status === "entwurf")) await rpc("werkstatt_status", { p_auftrag: id, p_status: "neu" });
-        neueRefs.push(titel(x));
+        if (fuerThomas(x)) neueRefs.push(titel(x, thomasArtikel(x)));
       }
       S.fund = null;
-      if (freigeben) { S.nachFreigabe = neueRefs; mailAnThomas(neueRefs); }
+      if (freigeben && neueRefs.length) { S.nachFreigabe = neueRefs; mailAnThomas(neueRefs); }
       toast(freigeben ? (auswahl.length > 1 ? `${auswahl.length} Aufträge stehen jetzt bei Thomas.` : "Der Auftrag steht jetzt bei Thomas.") : "Als Entwurf gespeichert.");
     } catch (e) {
       toast(fehlerText(e));
@@ -632,7 +632,8 @@
     if (d.freigabeAlle) {
       const ent = S.liste.filter((o) => o.status === "entwurf");
       for (const o of ent) { try { await rpc("werkstatt_status", { p_auftrag: o.id, p_status: "neu" }); } catch (err) { toast(fehlerText(err)); break; } }
-      S.nachFreigabe = ent.map(titel);
+      const melden = ent.filter(fuerThomas).map((o) => (istNach(o) ? `NACHLIEFERUNG zu ${o.bezug}: ${o.grund}` : titel(o, thomasArtikel(o))));
+      if (melden.length) { S.nachFreigabe = melden; mailAnThomas(melden); }
       await laden(true); toast("Stehen jetzt bei Thomas.");
       return;
     }

@@ -4,6 +4,7 @@
 // Neues Produkt für Thomas? Eine Zeile ergänzen.
 window.PRODUKTE = [
   ["ARUH-01", "Regal mit/ohne Waldkante"],
+  ["ARUH-02", "Wandregal Eiche"],
   ["WALDO", "Garderobe Waldkante"],
   ["ARUH-06", "Bilderleiste"],
   ["BILEI", "Bilderleiste"], // Nummer, unter der die Bilderleiste in Shop und Etsy verkauft wird
