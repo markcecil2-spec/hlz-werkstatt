@@ -341,7 +341,7 @@
     if (!url) { S.mail = null; return; }
     S.mail = "sende"; render();
     try {
-      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ items }) });
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ items, k: token }) }); // k: Skript prüft damit, dass der Aufruf von Mark kommt
       const j = await r.json();
       S.mail = j && j.ok ? "ok" : "fehler";
     } catch (e) {
